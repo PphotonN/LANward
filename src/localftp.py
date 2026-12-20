@@ -144,13 +144,14 @@ def friendly_error(text):
     if '10065' in t or '10051' in t or 'unreachable' in low:return 'The network or device is unreachable.'
     return t
 
-def center(window,parent):
+def center(window,parent,size=None):
     # Lay the window out while it is hidden, then show it once, already in place (no jump or flicker).
     hidden=window.state()!='normal' or not window.winfo_ismapped()
     if hidden:window.withdraw()
     window.update_idletasks()
+    w,h=size or (window.winfo_reqwidth(),window.winfo_reqheight())
     try:
-        x=parent.winfo_rootx()+(parent.winfo_width()-window.winfo_reqwidth())//2;y=parent.winfo_rooty()+(parent.winfo_height()-window.winfo_reqheight())//3
+        x=parent.winfo_rootx()+(parent.winfo_width()-w)//2;y=parent.winfo_rooty()+(parent.winfo_height()-h)//3
         window.geometry(f'+{max(0,x)}+{max(0,y)}')
     except tk.TclError:pass
     if hidden:window.deiconify()
@@ -240,7 +241,7 @@ class ProfileDialog(tk.Toplevel):
         for var in (self.vars['username'],self.vars['password']):var.trace_add('write',lambda *a:self.update_login())
         self.bind('<Escape>',lambda e:self.destroy());self.bind('<Return>',lambda e:self.submit());self.protocol('WM_DELETE_WINDOW',self.destroy)
         self.reserve_hint_space();self.update_hint();self.update_login()
-        center(self,app.root);self.grab_set();self.host_entry.focus_set()
+        self.lock_size();center(self,app.root,self.fixed_size);self.grab_set();self.host_entry.focus_set()
     def needs_login(self):
         return self.vars['protocol'].get()=='SFTP' or self.vars['username'].get() not in ('anonymous','') or bool(self.vars['password'].get())
     def update_login(self):
@@ -259,6 +260,19 @@ class ProfileDialog(tk.Toplevel):
             self.login.grid_configure(row=6,pady=(3,0));self.toggle_btn.grid_configure(row=7,pady=(12,0));self.toggle_btn.configure(text='Advanced settings  '+GLYPH_RIGHT)
             self.heading.configure(text='Add a device' if self.new else 'Connection settings');self.subtitle.configure(text='Start the FTP app on your console or PC and keep it on the same Wi-Fi / network as this computer.')
         self.update_login()
+    def lock_size(self):
+        """One fixed size for the whole dialog: measured, while it is still hidden, for the longest hint,
+        with the login fields and on the advanced page; the largest wins. Nothing then resizes the window."""
+        sizes=[];hint=self.hint.get()
+        def measure():
+            self.update_idletasks();sizes.append((self.winfo_reqwidth(),self.winfo_reqheight()))
+        for v in DEVICE_PRESETS.values():
+            self.hint.set(T(v.get('hint',''))+'  '+T('The IP address looks like 192.168.1.50; most FTP apps show it on screen.'));measure()
+        self.login.grid();measure()
+        self.toggle_advanced();measure();self.toggle_advanced()
+        self.hint.set(hint);self.update_login()
+        self.fixed_size=(max(w for w,h in sizes),max(h for w,h in sizes))
+        self.tk.call('wm','geometry',self._w,'%dx%d'%self.fixed_size)  # screen pixels, no DPI scaling
     def reserve_hint_space(self):
         """Keep the window the same size whichever device is picked: reserve room for the longest hint.
         Measured with the font only, so the window is not redrawn while it opens."""
