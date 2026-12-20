@@ -48,6 +48,15 @@ def size_text(n):
         if n<1024 or unit=='TB': return f'{n:.0f} {unit}' if unit=='B' else f'{n:.1f} {unit}'
         n/=1024
 
+def short_date(text,today=None):
+    """'2026-12-20 17:50' → '17:50' today, '20.12 17:50' this year, '20.12.2025' before."""
+    m=__import__('re').match(r'^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d:\d\d))?',text or '')
+    if not m:return text or ''
+    y,mo,d,hm=m.groups();today=today or time.strftime('%Y-%m-%d')
+    if f'{y}-{mo}-{d}'==today and hm:return hm
+    if y==today[:4]:return f'{d}.{mo}'+(f' {hm}' if hm else '')
+    return f'{d}.{mo}.{y}'
+
 def set_changed(var,value):
     if var.get()!=value:var.set(value)
 
@@ -307,7 +316,7 @@ class FilePane(ttk.Frame):
         # Show the end of a long path (the folder you are in), unless the user is editing it.
         self.path.trace_add('write',lambda *a:self.after_idle(self.show_path_end));addr.bind('<Configure>',lambda e:self.show_path_end(),add='+');addr.bind('<FocusOut>',lambda e:self.show_path_end(),add='+')
         if not remote: ttk.Button(nav,text=GLYPH['folder'],style='CardIcon.TButton',command=self.browse).pack(side='right',padx=(4,0),before=addr)
-        body=ttk.Frame(self,style='Panel.TFrame'); body.pack(fill='both',expand=True,pady=(4,0)); self.tree=ttk.Treeview(body,columns=('size','modified'),show='tree headings',selectmode='extended'); self.tree.heading('#0',text='Name'); self.tree.heading('size',text='Size'); self.tree.heading('modified',text='Modified'); self.tree.column('#0',width=200,minwidth=80,stretch=True); self.tree.column('size',width=90,anchor='e',stretch=False); self.tree.column('modified',width=135,stretch=False); scroll=self.scroll=ttk.Scrollbar(body,orient='vertical',command=self.tree.yview); self.tree.configure(yscrollcommand=self.scrolled); scroll.pack(side='right',fill='y'); self.tree.pack(side='left',fill='both',expand=True); self.tree.tag_configure('even',background=CARD); self.tree.tag_configure('odd',background=CARD); self.tree.tag_configure('link',foreground=MUTED)
+        body=ttk.Frame(self,style='Panel.TFrame'); body.pack(fill='both',expand=True,pady=(4,0)); self.tree=ttk.Treeview(body,columns=('size','modified'),show='tree headings',selectmode='extended'); self.tree.heading('#0',text='Name'); self.tree.heading('size',text='Size'); self.tree.heading('modified',text='Modified'); self.tree.column('#0',width=200,minwidth=80,stretch=True); self.tree.column('size',width=90,anchor='e',stretch=False); self.tree.column('modified',width=100,anchor='e',stretch=False); scroll=self.scroll=ttk.Scrollbar(body,orient='vertical',command=self.tree.yview); self.tree.configure(yscrollcommand=self.scrolled); scroll.pack(side='right',fill='y'); self.tree.pack(side='left',fill='both',expand=True); self.tree.tag_configure('even',background=CARD); self.tree.tag_configure('odd',background=CARD); self.tree.tag_configure('link',foreground=MUTED)
         for col in ('#0','size','modified'):self.tree.heading(col,command=lambda c=col:self.sort(c))
         self.sort_col='#0';self.sort_reverse=False;self._row_tags={}
         self.tree.bind('<Double-1>',self.open); self.tree.bind('<Button-3>',self.context); self.tree.bind('<ButtonPress-1>',self.drag_start,add='+'); self.tree.bind('<B1-Motion>',self.drag_motion,add='+'); self.tree.bind('<ButtonRelease-1>',self.drag_end,add='+')
@@ -350,7 +359,7 @@ class FilePane(ttk.Frame):
     def fit_columns(self,event=None):
         # The date only shows when the panel is wide enough to leave the name plenty of room.
         width=self.tree.winfo_width()/modern_ui.DPI
-        columns=('size','modified') if width>=640 else ('size',) if width>=260 else ()
+        columns=('size','modified') if width>=360 else ('size',) if width>=260 else ()
         if columns!=self._columns:self._columns=columns;self.tree.configure(displaycolumns=columns)
         if self._names_job:self.after_cancel(self._names_job)
         self._names_job=self.after(60,self.fit_names)
@@ -575,7 +584,7 @@ class FilePane(ttk.Frame):
         if self.remote:self.session.update_controls()
         else:self.set_placeholder(None if new else 'This folder is empty')
     def row_options(self,e,tag):
-        return dict(text=self.short_name(e.name),image=self.session.app.file_icons['folder' if e.directory else 'file'],values=('' if e.directory else size_text(e.size),e.modified or ''),tags=tag)
+        return dict(text=self.short_name(e.name),image=self.session.app.file_icons['folder' if e.directory else 'file'],values=('' if e.directory else size_text(e.size),short_date(e.modified)),tags=tag)
     def sorted_entries(self,entries):
         # Stable name tie-break, folders always first.
         def key(e):

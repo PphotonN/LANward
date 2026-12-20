@@ -168,4 +168,12 @@ class Tests(unittest.TestCase):
             i18n.set_language('en');self.assertEqual(i18n.tr('Connect'),'Connect')
         finally:i18n.set_language(old)
 
+class ShortDate(unittest.TestCase):
+    def test_short_date(self):
+        import localftp as ui
+        self.assertEqual(ui.short_date('2026-12-20 17:50','2026-12-20'),'17:50')
+        self.assertEqual(ui.short_date('2026-11-02 09:05','2026-12-20'),'02.11 09:05')
+        self.assertEqual(ui.short_date('2025-03-01 10:00','2026-12-20'),'01.03.2025')
+        self.assertEqual(ui.short_date('',None),'')
+
 if __name__=='__main__':unittest.main(verbosity=2)
