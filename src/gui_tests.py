@@ -158,6 +158,11 @@ class GUI(unittest.TestCase):
     def test_profile_dialog_presets_and_submit(self):
         d=ui.ProfileDialog(self.app,ui.default_profile(),'');self.root.update()
         self.assertEqual(d.vars['name'].get(),'');self.assertFalse(d.advanced.winfo_ismapped());self.assertFalse(d.login.winfo_ismapped())
+        self.root.update();sizes=set()
+        for name in ('PS3','Steam Deck','PS Vita','Other','PS3'):
+            d.vars['device'].set(name);d.device_changed();self.root.update()
+            if name!='Steam Deck':sizes.add(d.winfo_reqheight())  # Steam Deck also shows the login fields
+        self.assertEqual(len(sizes),1,sizes)  # the hint never resizes the window
         d.vars['device'].set('PS4');d.device_changed();self.assertEqual(d.vars['port'].get(),'2121')
         d.vars['port'].set('9999');d.vars['device'].set('Switch');d.device_changed();self.assertEqual(d.vars['port'].get(),'9999')
         d.vars['device'].set('Steam Deck');d.device_changed();self.root.update();self.assertEqual(d.vars['protocol'].get(),'SFTP');self.assertEqual(d.vars['username'].get(),'deck');self.assertTrue(d.login.winfo_ismapped())

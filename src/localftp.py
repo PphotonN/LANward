@@ -187,7 +187,7 @@ class ProfileDialog(tk.Toplevel):
         self.host_entry=ttk.Entry(addr,textvariable=self.vars['host'],style='Card.TEntry');self.host_entry.grid(row=0,column=0,sticky='ew')
         ttk.Label(addr,text='Port',style='CardText.TLabel').grid(row=0,column=1,padx=(12,6));ttk.Entry(addr,textvariable=self.vars['port'],width=6,style='Card.TEntry').grid(row=0,column=2)
         ttk.Button(addr,text='Find on network',style='Card.TButton',command=self.find).grid(row=0,column=3,padx=(8,0))
-        self.hint=tk.StringVar();ttk.Label(card,textvariable=self.hint,style='CardDesc.TLabel',wraplength=520,justify='left').grid(row=1,column=1,sticky='w',pady=(6,12))
+        self.hint=tk.StringVar();self.hint_label=ttk.Label(card,textvariable=self.hint,style='CardDesc.TLabel',wraplength=520,justify='left');self.hint_label.grid(row=1,column=1,sticky='w',pady=(6,12))
         ttk.Label(card,text='Name',style='CardText.TLabel').grid(row=2,column=0,sticky='w',padx=(0,16))
         name=ttk.Entry(card,textvariable=self.vars['name'],style='Card.TEntry');name.grid(row=2,column=1,sticky='ew')
         ttk.Label(card,text='Optional. Shown in the list on the left.',style='CardDesc.TLabel').grid(row=3,column=1,sticky='w',pady=(4,0))
@@ -219,7 +219,7 @@ class ProfileDialog(tk.Toplevel):
         ttk.Button(buttons,text='Save and connect' if self.new else 'Save',style='Accent.TButton',command=self.submit).grid(row=0,column=0,sticky='ew',padx=(0,4));ttk.Button(buttons,text='Cancel',command=self.destroy).grid(row=0,column=1,sticky='ew',padx=(4,0))
         for var in (self.vars['username'],self.vars['password']):var.trace_add('write',lambda *a:self.update_login())
         self.bind('<Escape>',lambda e:self.destroy());self.bind('<Return>',lambda e:self.submit());self.protocol('WM_DELETE_WINDOW',self.destroy)
-        self.update_hint();self.update_login()
+        self.reserve_hint_space();self.update_hint();self.update_login()
         center(self,app.root);self.grab_set();self.host_entry.focus_set()
     def needs_login(self):
         return self.vars['protocol'].get()=='SFTP' or self.vars['username'].get() not in ('anonymous','') or bool(self.vars['password'].get())
@@ -239,6 +239,16 @@ class ProfileDialog(tk.Toplevel):
             self.login.grid_configure(row=6,pady=(3,0));self.toggle_btn.grid_configure(row=7,pady=(12,0));self.toggle_btn.configure(text='Advanced settings  '+GLYPH_RIGHT)
             self.heading.configure(text='Add a device' if self.new else 'Connection settings');self.subtitle.configure(text='Start the FTP app on your console or PC and keep it on the same Wi-Fi / network as this computer.')
         self.update_login()
+    def reserve_hint_space(self):
+        """Keep the window the same size whichever device is picked: reserve room for the longest hint."""
+        tallest=0
+        for device in DEVICE_PRESETS:
+            self.hint.set(T(DEVICE_PRESETS[device].get('hint',''))+'  '+T('The IP address looks like 192.168.1.50; most FTP apps show it on screen.'))
+            self.hint_label.update_idletasks();tallest=max(tallest,self.hint_label.winfo_reqheight())
+        info=self.hint_label.grid_info();pad=info.get('pady',(0,0))
+        pad=sum(int(x) for x in (pad if isinstance(pad,(tuple,list)) else str(pad).split()))
+        self.hint_label.master.rowconfigure(int(info['row']),minsize=tallest+pad)
+        self.hint_label.grid_configure(sticky='nw')
     def update_hint(self):
         self.hint.set(T(DEVICE_PRESETS.get(self.vars['device'].get(),{}).get('hint',''))+'  '+T('The IP address looks like 192.168.1.50; most FTP apps show it on screen.'))
     def device_changed(self):
