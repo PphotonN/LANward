@@ -25,4 +25,4 @@ PS3, PS4, PS Vita, Switch, 3DS, Wii U, Xbox, Steam Deck та інші.
 
 ## Поточний стан
 
-Версія 0.15. Код на Python 3.12 (`python localftp.py`), збірка exe — `python build_windows.py`. Історія змін — у [CHANGELOG.md](CHANGELOG.md).
+Версія 0.16. Код на Python 3.12 (`python localftp.py`), збірка exe — `python build_windows.py`. Історія змін — у [CHANGELOG.md](CHANGELOG.md).

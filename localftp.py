@@ -6,6 +6,7 @@ from collections import deque
 from resilience import Resilient, transient, connection_lost
 from discovery import scan, suggested_network
 import i18n, modern_ui
+import tkinter.font as tkfont
 from i18n import tr as T, UIVar
 from transfer_stats import Batch, plan_job, Work
 from remote_move import move_items
@@ -19,8 +20,8 @@ from modern_ui import BG, PANEL, FIELD, LINE, FG, MUTED, FLYOUT
 BLUE=ACCENT; GREEN=SUCCESS; RED=DANGER
 GLYPH_RIGHT='▸'; GLYPH_DOWN='▾'
 APP_NAME='LANward'
-APP_VERSION='0.15.0'
-AUTHOR='by BakAI'
+APP_VERSION='0.16.0'
+AUTHOR=''  # no author line in the interface
 UI_SCALE=85
 # Keep the legacy storage and credential namespaces for backwards compatibility.
 KEYRING_SERVICE='LocalFTP'
@@ -303,12 +304,19 @@ class FilePane(ttk.Frame):
             btn=ttk.Button(nav,text=GLYPH[glyph],style='CardIcon.TButton',command=fn);btn.pack(side='left');self.nav_buttons.append(btn)
         for btn in self.nav_buttons:btn.state(['disabled'])
         addr=ttk.Entry(nav,textvariable=self.path,style='Card.TEntry'); self.address_entry=addr;addr.pack(side='left',fill='x',expand=True,padx=(6,0)); addr.bind('<Return>',lambda e:(self.go(self.path.get()),self.focus_list(),'break')[-1])
+        # Show the end of a long path (the folder you are in), unless the user is editing it.
+        self.path.trace_add('write',lambda *a:self.after_idle(self.show_path_end));addr.bind('<Configure>',lambda e:self.show_path_end(),add='+');addr.bind('<FocusOut>',lambda e:self.show_path_end(),add='+')
         if not remote: ttk.Button(nav,text=GLYPH['folder'],style='CardIcon.TButton',command=self.browse).pack(side='right',padx=(4,0),before=addr)
         body=ttk.Frame(self,style='Panel.TFrame'); body.pack(fill='both',expand=True,pady=(4,0)); self.tree=ttk.Treeview(body,columns=('size','modified'),show='tree headings',selectmode='extended'); self.tree.heading('#0',text='Name'); self.tree.heading('size',text='Size'); self.tree.heading('modified',text='Modified'); self.tree.column('#0',width=200,minwidth=80,stretch=True); self.tree.column('size',width=90,anchor='e',stretch=False); self.tree.column('modified',width=135,stretch=False); scroll=self.scroll=ttk.Scrollbar(body,orient='vertical',command=self.tree.yview); self.tree.configure(yscrollcommand=self.scrolled); scroll.pack(side='right',fill='y'); self.tree.pack(side='left',fill='both',expand=True); self.tree.tag_configure('even',background=CARD); self.tree.tag_configure('odd',background=CARD); self.tree.tag_configure('link',foreground=MUTED)
         for col in ('#0','size','modified'):self.tree.heading(col,command=lambda c=col:self.sort(c))
         self.sort_col='#0';self.sort_reverse=False;self._row_tags={}
         self.tree.bind('<Double-1>',self.open); self.tree.bind('<Button-3>',self.context); self.tree.bind('<ButtonPress-1>',self.drag_start,add='+'); self.tree.bind('<B1-Motion>',self.drag_motion,add='+'); self.tree.bind('<ButtonRelease-1>',self.drag_end,add='+')
         self.tree.bind('<FocusIn>',lambda e:setattr(session,'active_pane',self))
+        # Long names are shortened in the middle so the extension stays visible;
+        # the full name, size and date appear when the pointer rests on a row.
+        self._name_font=tkfont.Font(font=ttk.Style().lookup('Treeview','font') or 'TkDefaultFont');self._widths={};self._name_avail=None;self._names_job=None
+        self.tip=modern_ui.Tooltip(self.tree);self._tip_row=None;self._tip_job=None
+        self.tree.bind('<Motion>',self.hover,add='+');self.tree.bind('<Leave>',self.unhover,add='+');self.tree.bind('<MouseWheel>',self.unhover,add='+')
         for key,fn in [('Return',self.open),('F2',lambda:session.rename(remote)),('Delete',lambda:session.delete(remote)),('F5',lambda:self.go(self.current,False)),('BackSpace',self.up),('Alt-Left',lambda:self.travel(-1)),('Alt-Right',lambda:self.travel(1)),('Control-Shift-n',lambda:session.mkdir(remote))]:
             self.tree.bind('<'+key+'>',lambda e,fn=fn:self.shortcut(fn))
         self.tree.bind('<KeyPress>',self.control_key,add='+')
@@ -340,9 +348,66 @@ class FilePane(ttk.Frame):
         if needed and not self.scroll.winfo_manager():self.scroll.pack(side='right',fill='y',before=self.tree)
         elif not needed and self.scroll.winfo_manager():self.scroll.pack_forget()
     def fit_columns(self,event=None):
+        # The date only shows when the panel is wide enough to leave the name plenty of room.
         width=self.tree.winfo_width()/modern_ui.DPI
-        columns=('size','modified') if width>=420 else ('size',) if width>=250 else ()
+        columns=('size','modified') if width>=640 else ('size',) if width>=260 else ()
         if columns!=self._columns:self._columns=columns;self.tree.configure(displaycolumns=columns)
+        if self._names_job:self.after_cancel(self._names_job)
+        self._names_job=self.after(60,self.fit_names)
+    def show_path_end(self):
+        try:
+            if self.focus_get() is not self.address_entry:self.address_entry.xview_moveto(1)
+        except (tk.TclError,KeyError):pass
+    def text_width(self,text):
+        w=self._widths.get(text)
+        if w is None:
+            if len(self._widths)>20000:self._widths.clear()
+            w=self._widths[text]=self._name_font.measure(text)
+        return w
+    def short_name(self,name):
+        """'Very long game name (USA).zip' → 'Very long ga…(USA).zip' when it does not fit."""
+        avail=self._name_avail
+        if not avail or self.text_width(name)<=avail:return name
+        stem,ext=os.path.splitext(name)
+        if not stem or len(ext)>10:stem,ext=name,''
+        tail=stem[-6:]+ext if len(stem)>12 else ext
+        head=stem[:len(stem)-len(tail)+len(ext)] if tail!=ext else stem
+        lo,hi=0,len(head)
+        while lo<hi:
+            mid=(lo+hi+1)//2
+            if self.text_width(head[:mid].rstrip()+'…'+tail)<=avail:lo=mid
+            else:hi=mid-1
+        return (head[:lo].rstrip()+'…'+tail) if lo else name[:max(1,len(name)*avail//max(1,self.text_width(name)))]+'…'
+    def fit_names(self):
+        self._names_job=None
+        try:col=int(self.tree.column('#0','width'))
+        except tk.TclError:return
+        icon=self.session.app.file_icons['file'].width()
+        avail=max(40,col-icon-round(34*modern_ui.DPI))
+        if avail==self._name_avail:return
+        self._name_avail=avail
+        for i,e in self.entries.items():
+            text=self.short_name(e.name)
+            if self.tree.item(i,'text')!=text:self.tree.item(i,text=text)
+    def details(self,e):
+        lines=[e.name]
+        if e.directory:lines.append(T('Folder'))
+        elif e.size is not None:lines.append(f'{T("Size")}: {size_text(e.size)}'+(f' ({e.size:,} B)'.replace(',',' ') if e.size>=1024 else ''))
+        if e.modified:lines.append(f'{T("Modified")}: {e.modified}')
+        return '\n'.join(lines)
+    def hover(self,event):
+        row=self.tree.identify_row(event.y) if self.tree.identify_region(event.x,event.y) in ('tree','cell') else ''
+        if row==self._tip_row:return
+        self.unhover();self._tip_row=row
+        if row in self.entries and getattr(self,'drag',None) is None:
+            self._tip_job=self.after(450,lambda:self.show_tip(row))
+    def show_tip(self,row):
+        self._tip_job=None
+        if row!=self._tip_row or row not in self.entries or not self.tree.winfo_ismapped():return
+        x,y=self.tree.winfo_pointerxy();self.tip.show(self.details(self.entries[row]),x,y)
+    def unhover(self,event=None):
+        if self._tip_job:self.after_cancel(self._tip_job);self._tip_job=None
+        self._tip_row=None;self.tip.hide()
     def fit_placeholder(self,event):
         wrap=max(160,int(event.width/modern_ui.DPI)-60)
         if getattr(self,'_wrap',None)!=wrap:self._wrap=wrap;self.placeholder_text.configure(wraplength=wrap)
@@ -411,6 +476,8 @@ class FilePane(ttk.Frame):
         self.tree.focus_set()
         if not self.tree.focus() and self.tree.get_children():self.tree.focus(self.tree.get_children()[0])
     def drag_start(self,event):
+        self.unhover()
+        if self.tree.identify_region(event.x,event.y)=='separator':return 'break'  # columns size themselves
         self.tree.focus_set();self.session.active_pane=self
         row=self.tree.identify_row(event.y)
         self.drag=(event.x_root,event.y_root,row,self.selected() if row in self.tree.selection() else [self.entries[row]] if row in self.entries else [])
@@ -508,7 +575,7 @@ class FilePane(ttk.Frame):
         if self.remote:self.session.update_controls()
         else:self.set_placeholder(None if new else 'This folder is empty')
     def row_options(self,e,tag):
-        return dict(text=e.name,image=self.session.app.file_icons['folder' if e.directory else 'file'],values=('' if e.directory else size_text(e.size),e.modified or ''),tags=tag)
+        return dict(text=self.short_name(e.name),image=self.session.app.file_icons['folder' if e.directory else 'file'],values=('' if e.directory else size_text(e.size),e.modified or ''),tags=tag)
     def sorted_entries(self,entries):
         # Stable name tie-break, folders always first.
         def key(e):
@@ -579,7 +646,9 @@ class Session(ttk.Frame):
         for i,(key,var) in enumerate(self.metrics.items()):
             cell=ttk.Frame(details,style='Panel.TFrame');cell.grid(row=2,column=i,sticky='nsew',padx=(0,8));ttk.Label(cell,text=key,style='CardMuted.TLabel').pack(anchor='w');ttk.Label(cell,textvariable=var,style='Metric.TLabel').pack(anchor='w',pady=(2,0))
         footer.pack(side='bottom',fill='x',padx=24,pady=(2,20));actions.pack(side='bottom',fill='x');panes.pack(fill='both',expand=True,padx=24,pady=(4,4));self.update_url()
-        self.local.go(p['local'] if p['local'] and Path(p['local']).is_dir() else str(Path.home())); self.remote.path.set(p['remote'] or '/');self.update_controls()
+        saved=p['local'];self.local.go(saved if saved and Path(saved).is_dir() else str(Path.home()))
+        if saved and not Path(saved).is_dir():p['local']=saved  # e.g. a USB drive that is not plugged in yet: keep it for next time
+        self.remote.path.set(p['remote'] or '/');self.update_controls()
     def drop_ready(self,target):
         return bool(self.connected and self.remote.current and target.current and self.operation!='Reading remote folder…' and not self.closed and not self.disconnect_requested)
     def clear_drop_hints(self):
@@ -670,7 +739,7 @@ class Session(ttk.Frame):
             try:self.emit('listing',*self.adapter.list(path),True)
             except ftplib.error_perm:
                 if not start or path==start:raise
-                self.emit('listing',*self.adapter.list(start),True);self.emit('notice','Saved folder unavailable; opened server root')
+                self.emit('listing',*self.adapter.list(start),'fallback');self.emit('notice','Saved folder unavailable; opened server root')
         self.run('Connecting…',fn)
     def toggle(self):
         if self.connected or self.want_connection and (self.busy or self.retry_after is not None):
@@ -987,7 +1056,7 @@ class App:
             except tk.TclError:pass
         i18n.install(); install_dpi(root)
         self.root=root;root.report_callback_exception=lambda typ,value,tb:logger.error('Tk callback failed',exc_info=(typ,value,tb)); self.events=queue.Queue(); self.sessions=[]; self.loading=True; root.title(f'{APP_NAME} {APP_VERSION}'); root.geometry('1200x780'); root.minsize(840,500); style(root); set_fast_rendering(root,True);apply_scale(root,UI_SCALE); self.file_icons=file_icons(root);root.iconphoto(True,self.file_icons['brand_large'],self.file_icons['brand']);dark_titlebars_everywhere(root)
-        self.author=AUTHOR;shell=ttk.Frame(root);shell.pack(fill='both',expand=True)
+        self.author=f'Version {APP_VERSION}';shell=ttk.Frame(root);shell.pack(fill='both',expand=True)
         self.tabs=Sidebar(shell,self);self.tabs.pack(side='left',fill='y');self.menu_btn=self.tabs.more_item
         self.notebook=ttk.Notebook(shell,style='Browser.TNotebook');self.notebook.pack(side='left',fill='both',expand=True);self.notebook.bind('<<NotebookTabChanged>>',self.on_tab_changed)
         self.closed_profiles=data.get('closed',[]); self.empty=self.build_empty()
@@ -1035,7 +1104,7 @@ class App:
         m.add_command(label='Restore closed tab  (Ctrl+Shift+T)',command=self.restore,state='normal' if self.closed_profiles else 'disabled');m.add_separator()
         m.add_command(label='Keyboard shortcuts',command=self.shortcuts_help)
         if os.name=='nt':m.add_command(label='Open log folder',command=lambda:os.startfile(str(CONFIG)))
-        m.add_command(label=f'About {APP_NAME}',command=lambda:messagebox.showinfo(f'About {APP_NAME}',f'{APP_NAME} {APP_VERSION} {AUTHOR}\n\nCopy files between this computer and consoles, PCs or NAS on your local network (FTP, FTPS, SFTP).\n\nSettings: {CONFIG}',parent=self.root))
+        m.add_command(label=f'About {APP_NAME}',command=lambda:messagebox.showinfo(f'About {APP_NAME}',f'{APP_NAME} {APP_VERSION}\n\nCopy files between this computer and consoles, PCs or NAS on your local network (FTP, FTPS, SFTP).\n\nSettings: {CONFIG}',parent=self.root))
         b=self.menu_btn;m.update_idletasks();m.tk_popup(b.winfo_rootx()+b.winfo_width()-8,b.winfo_rooty()+b.winfo_height()-m.winfo_reqheight())
     def shortcuts_help(self):
         messagebox.showinfo('Keyboard shortcuts','\n'.join(('Enter / double-click — open folder, or send / download a file','Ctrl+C, Ctrl+X, Ctrl+V — copy, cut, paste','Ctrl+A — select all','F2 — rename','Delete — delete','F5 — refresh','Backspace — parent folder','Alt+Left / Alt+Right, mouse side buttons — back / forward','Ctrl+Shift+N — new folder','Ctrl+L — edit the address','Ctrl+T — add device','Ctrl+W — close tab','Ctrl+Shift+T — restore closed tab')),parent=self.root)
@@ -1154,7 +1223,7 @@ class App:
         card('Keyboard shortcuts','Shortcuts for files and devices.',lambda c:ttk.Button(c,text='Show',style='Card.TButton',command=self.shortcuts_help),'keyboard')
         card('Restore closed device','Bring back the last device you closed.',lambda c:ttk.Button(c,text='Restore',style='Card.TButton',command=self.restore),'restore')
         if os.name=='nt':card('Logs and settings',str(CONFIG),lambda c:ttk.Button(c,text='Open',style='Card.TButton',command=lambda:os.startfile(str(CONFIG))),'folder')
-        card(f'About {APP_NAME}',f'Version {APP_VERSION} · {AUTHOR}',lambda c:ttk.Label(c,text=APP_VERSION,style='CardStrong.TLabel'),'info')
+        card(f'About {APP_NAME}','Copy files between this computer and consoles on the local network.',lambda c:ttk.Label(c,text=f'Version {APP_VERSION}',style='CardStrong.TLabel'),'info')
         return e
     def change_language(self,code):
         if code==self.language:return
@@ -1321,7 +1390,8 @@ class App:
                 s.detail.set(args[0])
                 if args[0].startswith('Connection lost'):s.status.set(args[0])
             elif event=='listing':
-                p,entries,history=args;s.remote.show(p,entries,history);s.profile['remote']=p;self.persist()
+                p,entries,history=args;s.remote.show(p,entries,history!='fallback' and history)
+                if history!='fallback':s.profile['remote']=p;self.persist()  # the server root after a failed open is not "the last folder"
             elif event=='moved':
                 if args[1]:s.remote_clipboard=None
                 s.detail.set(f'Moved {args[0]} item(s) on device')

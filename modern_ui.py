@@ -357,7 +357,7 @@ class Sidebar(ttk.Frame):
         self.pack_propagate(False)
         title=ttk.Frame(self);title.pack(fill='x',padx=10,pady=(6,18))
         ttk.Label(title,image=app.file_icons['brand']).pack(side='left');t=ttk.Frame(title);t.pack(side='left',padx=(10,0))
-        ttk.Label(t,text='LANward',style='AppTitle.TLabel').pack(anchor='w');ttk.Label(t,text=getattr(app,'author','by BakAI'),style='NavGroup.TLabel').pack(anchor='w')
+        ttk.Label(t,text='LANward',style='AppTitle.TLabel').pack(anchor='w');ttk.Label(t,text=getattr(app,'author',''),style='NavGroup.TLabel').pack(anchor='w')
         ttk.Label(self,text='Devices',style='NavGroup.TLabel').pack(anchor='w',padx=14,pady=(0,4))
         self.list=ttk.Frame(self);self.list.pack(fill='x')
         self.add_item=NavItem(self,'Add device',app.new,glyph=GLYPH['add']);self.add_item.pack(fill='x',pady=(2,0))
@@ -386,3 +386,26 @@ class Sidebar(ttk.Frame):
         self.more_item.set_selected(app.settings_open())
 
 TabStrip=Sidebar
+
+
+class Tooltip:
+    """A small flyout that follows the pointer, used for file details."""
+    def __init__(self, widget):
+        self.widget = widget; self.top = None; self.label = None
+    def show(self, text, x, y):
+        if self.top is None:
+            self.top = tk.Toplevel(self.widget); self.top.withdraw(); self.top.overrideredirect(True)
+            try: self.top.attributes('-topmost', True)
+            except tk.TclError: pass
+            frame = tk.Frame(self.top, bg=LINE, bd=0); frame.pack()
+            self.label = tk.Label(frame, bg=FLYOUT, fg=TEXT, justify='left', anchor='w', font=f(), padx=round(10 * DPI), pady=round(7 * DPI), wraplength=round(420 * DPI))
+            self.label.pack(padx=1, pady=1)
+        self.label.configure(text=text); self.top.update_idletasks()
+        w, h = self.top.winfo_reqwidth(), self.top.winfo_reqheight()
+        sw, sh = self.widget.winfo_screenwidth(), self.widget.winfo_screenheight()
+        x = min(x + round(14 * DPI), sw - w - 4); y = y + round(20 * DPI)
+        if y + h > sh - 4: y = y - h - round(28 * DPI)
+        self.top.geometry(f'+{x}+{y}'); self.top.deiconify(); self.top.lift()
+    def hide(self, event=None):
+        if self.top is not None and self.top.winfo_viewable(): self.top.withdraw()
+

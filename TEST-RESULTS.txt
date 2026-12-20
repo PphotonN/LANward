@@ -1,4 +1,7 @@
-LANward v0.15.0 — Windows 11, Python 3.12, 150% scaling
+LANward v0.16.0 — Windows 11, Python 3.12, 150% scaling
 tests.py: 11 tests, OK
-gui_tests.py: 20 tests, OK (1 skipped: native Windows drag-and-drop)
-Built exe: not driven by automated tests; checked manually by the author.
+gui_tests.py: 21 tests, OK (1 skipped: native Windows drag-and-drop)
+Real device: Nintendo 3DS, Rosalina FTP, weak Wi-Fi (0.1-0.3 MB/s).
+  0 B, 1 B, 1 MB, 48 MB files and a folder of 300 small files: round trip, SHA-256 identical,
+  despite several real connection drops (resumed or restarted automatically).
+  Simulated drop mid-upload and mid-download: resumed, SHA-256 identical.

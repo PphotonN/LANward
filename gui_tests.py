@@ -97,7 +97,7 @@ class GUI(unittest.TestCase):
             if 'text' in w.keys():labels.append(str(w.cget('text')))
             for child in w.winfo_children():collect(child)
         collect(self.root)
-        self.assertNotIn('Fast UI',labels);self.assertNotIn('UI %',labels);self.assertIn(ui.AUTHOR,labels)
+        self.assertNotIn('Fast UI',labels);self.assertNotIn('UI %',labels);self.assertIn('Version '+ui.APP_VERSION,labels)
     def test_drag_feedback_and_navigation(self):
         s=self.app.add(ui.default_profile('Console'),'');s.set_connection_state(True)
         s.remote.show('/',[Entry('folder',True,0),Entry('rom.bin',False,10)])
@@ -164,6 +164,14 @@ class GUI(unittest.TestCase):
         d.vars['host'].set('');d.submit();self.assertIn('IP address',d.error.get());self.assertIsNone(d.result)
         d.vars['host'].set('192.168.1.9:2222');d.submit();p,password=d.result
         self.assertEqual((p['host'],p['port'],p['name'],p['protocol']),('192.168.1.9',2222,'Steam Deck','SFTP'))
+    def test_long_names_keep_extension(self):
+        pane=self.app.add(ui.default_profile('PS3'),'').local
+        pane._name_avail=pane.text_width('Teenage Mutant Ninja')
+        short=pane.short_name('Teenage Mutant Ninja Turtles Arcade Attack (USA).nds')
+        self.assertTrue(short.endswith('(USA).nds'),short);self.assertIn('…',short);self.assertLessEqual(pane.text_width(short),pane._name_avail)
+        self.assertEqual(pane.short_name('a.txt'),'a.txt')
+        e=ui.Entry('Game (USA).nds',False,64*1024*1024,'2026-12-20 17:50')
+        self.assertIn('Game (USA).nds',pane.details(e));self.assertIn('2026-12-20 17:50',pane.details(e))
     def test_reachability_probe(self):
         import socket
         server=socket.socket();server.bind(('127.0.0.1',0));server.listen(4);port=server.getsockname()[1]
