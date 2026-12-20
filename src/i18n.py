@@ -29,7 +29,7 @@ UK = {
     'Settings': 'Налаштування', 'Connect': 'Підключити', 'Disconnect': 'Відключити', 'Browse': 'Огляд', 'Refresh': 'Оновити', 'Stop': 'Зупинити',
     'Queue': 'Черга', 'Start': 'Старт', 'Try again': 'Спробувати ще', 'Open settings': 'Відкрити налаштування', 'Details ▸': 'Докладно ▸', 'Details ▾': 'Докладно ▾',
     'More': 'Ще', 'Devices': 'Пристрої', 'Copy files between this computer and consoles on the local network.': 'Передавання файлів між цим комп’ютером і консолями в локальній мережі.', 'Add device': 'Додати пристрій', 'Find devices': 'Знайти пристрої',
-    'Device': 'Пристрій', 'Connection': 'Підключення', 'User': 'Користувач', 'Password': 'Пароль', 'Port': 'Порт', 'Name': 'Назва', 'Folder': 'Тека', 'Size': 'Розмір',
+    'Device': 'Пристрій', 'Device type': 'Тип пристрою', 'Sets the icon and the usual port and login.': 'Визначає значок і стандартні порт та логін.', 'Connection': 'Підключення', 'User': 'Користувач', 'Password': 'Пароль', 'Port': 'Порт', 'Name': 'Назва', 'Folder': 'Тека', 'Size': 'Розмір',
     'Modified': 'Змінено', 'Type': 'Тип', 'IP address': 'IP-адреса', 'Network': 'Мережа', 'Ports': 'Порти', 'Server says': 'Відповідь сервера',
     'Computer': "Комп'ютер", 'Other': 'Інше', 'Language': 'Мова',
     # start page

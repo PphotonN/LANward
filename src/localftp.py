@@ -20,7 +20,7 @@ from modern_ui import BG, PANEL, FIELD, LINE, FG, MUTED, FLYOUT
 BLUE=ACCENT; GREEN=SUCCESS; RED=DANGER
 GLYPH_RIGHT='▸'; GLYPH_DOWN='▾'
 APP_NAME='LANward'
-APP_VERSION='0.16.0'
+APP_VERSION='0.16.1'
 AUTHOR=''  # no author line in the interface
 UI_SCALE=85
 # Keep the legacy storage and credential namespaces for backwards compatibility.
@@ -171,7 +171,10 @@ class ProfileDialog(tk.Toplevel):
         self.device=self.vars['device'].get();self.applied={k:str(v) for k,v in preset(self.device).items()}
         self.heading=ttk.Label(frame,text='Add a device' if self.new else 'Connection settings',style='Title.TLabel');self.heading.grid(row=0,column=0,sticky='w')
         self.subtitle=ttk.Label(frame,text='Start the FTP app on your console or PC and keep it on the same Wi-Fi / network as this computer.',style='Subtitle.TLabel',wraplength=600,justify='left');self.subtitle.grid(row=1,column=0,sticky='w',pady=(4,18))
-        device_label=ttk.Label(frame,text='Device',style='Section.TLabel');device_label.grid(row=2,column=0,sticky='w')
+        # The type is more than a picture: it also fills in the usual port, protocol and login.
+        device_label=ttk.Frame(frame);device_label.grid(row=2,column=0,sticky='w')
+        ttk.Label(device_label,text='Device type',style='Section.TLabel').pack(side='left')
+        ttk.Label(device_label,text='Sets the icon and the usual port and login.',style='Muted.TLabel').pack(side='left',padx=(10,0))
         tiles=ttk.Frame(frame);tiles.grid(row=3,column=0,sticky='ew',pady=(8,18));self.tile_images={}
         for i,name in enumerate(DEVICE_ICONS):
             self.tile_images[name]=device_icon(app.root,name,30,CONTROL)
