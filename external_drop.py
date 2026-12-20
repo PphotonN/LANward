@@ -187,7 +187,9 @@ class ExternalDrop:
         if self.mode=='tkdnd':
             # Register the panel and its file list. Child windows without a
             # target inherit the enclosing drop target via TkDND.
-            for widget in (session.remote,session.remote.tree):
+            widgets=[session.remote,session.remote.tree]
+            if hasattr(session.remote,'placeholder'):widgets.append(session.remote.placeholder)
+            for widget in widgets:
                 try:
                     widget.drop_target_register('DND_Files')
                     widget.dnd_bind('<<DropEnter>>',lambda e,s=session:self.hover(s,e))

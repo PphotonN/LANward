@@ -142,4 +142,21 @@ class Tests(unittest.TestCase):
                     self.assertEqual(a.connect(),'/');upload_tree(a,source/'folder','/folder',check,report,False); self.assertEqual((remote/'folder'/'file.bin').read_bytes(),(source/'folder'/'file.bin').read_bytes()); _,entries=a.list('/'); self.assertEqual(entries[0].name,'folder');download_tree(a,entries[0],'/folder',out/'folder',check,report,False);self.assertEqual((out/'folder'/'file.bin').read_bytes(),(source/'folder'/'file.bin').read_bytes());
                     with self.assertRaises(FileExistsError):download_tree(a,entries[0],'/folder',out/'folder',check,report,False)
                 finally:a.close();server.shutdown();thread.join()
+    def test_upload_lists_each_folder_once(self):
+        class Fake:
+            def __init__(self):self.lists=0;self.uploads=[]
+            def ensure_dir(self,p):pass
+            def list(self,p):self.lists+=1;return p,[Entry('old.bin',False,1)] if p=='/dst' else []
+            def upload(self,l,r,cb):self.uploads.append(r)
+        with tempfile.TemporaryDirectory() as tmp:
+            src=Path(tmp)/'pack';(src/'sub').mkdir(parents=True)
+            for i in range(20):(src/f'{i}.bin').write_bytes(b'x');(src/'sub'/f'{i}.bin').write_bytes(b'y')
+            a=Fake();upload_tree(a,src,'/dst/pack',lambda:None,lambda n,t:(lambda b:None),False)
+            self.assertEqual(len(a.uploads),40);self.assertEqual(a.lists,2)
+            (Path(tmp)/'old.bin').write_bytes(b'z');a=Fake()
+            with self.assertRaises(FileExistsError):upload_tree(a,Path(tmp)/'old.bin','/dst/old.bin',lambda:None,lambda n,t:(lambda b:None),False)
+    def test_mlsd_time(self):
+        from backend import mlsd_time
+        self.assertRegex(mlsd_time('20240102030405'),r'^2024-01-0[12] \d\d:\d\d$');self.assertEqual(mlsd_time('weird'),'weird')
+
 if __name__=='__main__':unittest.main(verbosity=2)

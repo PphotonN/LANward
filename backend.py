@@ -15,6 +15,16 @@ class Entry:
 
 class Cancelled(Exception): pass
 
+def mlsd_time(value):
+    # MLSD 'modify' is YYYYMMDDHHMMSS[.sss] in UTC; show it like the other listings.
+    if len(value)>=12 and value[:12].isdigit():
+        import datetime, calendar
+        try:
+            t=datetime.datetime(int(value[:4]),int(value[4:6]),int(value[6:8]),int(value[8:10]),int(value[10:12]))
+            return datetime.datetime.fromtimestamp(calendar.timegm(t.timetuple())).strftime('%Y-%m-%d %H:%M')
+        except (ValueError,OverflowError,OSError):pass
+    return value
+
 def remote_join(base, name):
     if not name or name in ('.', '..') or '/' in name or '\\' in name or '\r' in name or '\n' in name or '\x00' in name:
         raise ValueError(f'Invalid file name: {name!r}')
@@ -81,7 +91,7 @@ class FTP:
                 if typ in ('cdir','pdir') or name in ('.','..'): continue
                 if typ not in ('dir','file') and 'slink' not in typ and 'symlink' not in typ:
                     raise ValueError('Unsupported MLSD entry type: '+typ)
-                out.append(Entry(name,typ=='dir',int(facts['size']) if facts.get('size','').isdigit() else None,facts.get('modify',''),typ not in ('dir','file')))
+                out.append(Entry(name,typ=='dir',int(facts['size']) if facts.get('size','').isdigit() else None,mlsd_time(facts.get('modify','')),typ not in ('dir','file')))
             self.mlsd_supported=True;return path,out
         except (ftplib.error_perm,ftplib.error_reply,ValueError) as exc:
             if isinstance(exc,ftplib.error_perm) and str(exc)[:3] in ('500','501','502','504'):self.mlsd_supported=False
@@ -173,28 +183,38 @@ class SFTP:
             f.seek(offset)
             while b:=f.read(128*1024): g.write(b); progress(len(b))
 
+def local_time(ts):
+    import datetime
+    try:return datetime.datetime.fromtimestamp(ts).strftime('%Y-%m-%d %H:%M')
+    except (ValueError,OverflowError,OSError):return ''
+
 def local_entries(path):
     out=[]
     with os.scandir(path) as it:
         for e in it:
             try:
                 s=e.stat(follow_symlinks=False); link=e.is_symlink()
-                out.append(Entry(e.name,e.is_dir(follow_symlinks=False),s.st_size, '',link))
+                out.append(Entry(e.name,e.is_dir(follow_symlinks=False),s.st_size,local_time(s.st_mtime),link))
             except OSError: continue
     return out
 
-def upload_tree(adapter,local,remote,check,report,overwrite):
+def upload_tree(adapter,local,remote,check,report,overwrite,listing=None):
+    """listing: optional {remote folder: set of names} cache shared by one job, so
+    a folder with many files is listed once instead of once per file."""
     check(); local=Path(local)
     if local.is_symlink(): raise ValueError(f'Symbolic link skipped: {local}')
+    if listing is None: listing={}
     if local.is_dir():
         adapter.ensure_dir(remote)
-        for child in sorted(local.iterdir()): upload_tree(adapter,child,remote_join(remote,child.name),check,report,overwrite)
+        for child in sorted(local.iterdir()): upload_tree(adapter,child,remote_join(remote,child.name),check,report,overwrite,listing)
     else:
+        parent=remote_parent(remote); name=posixpath.basename(remote)
         if not overwrite:
-            _,items=adapter.list(remote_parent(remote))
-            if any(e.name==posixpath.basename(remote) for e in items): raise FileExistsError(remote)
+            if parent not in listing: listing[parent]={e.name for e in adapter.list(parent)[1]}
+            if name in listing[parent]: raise FileExistsError(remote)
         total=local.stat().st_size; progress=report(local.name,total)
         adapter.upload(local,remote,progress); check()
+        if parent in listing: listing[parent].add(name)
 
 def download_tree(adapter,entry,remote,local,check,report,overwrite):
     check(); local=Path(local)

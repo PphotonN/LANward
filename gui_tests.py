@@ -7,12 +7,26 @@ import localftp as ui
 from tests import Handler
 from backend import Entry
 
+# Keep every test window invisible and off-screen so test runs never flash on the desktop.
+_toplevel_init=tk.Toplevel.__init__
+def _hidden_toplevel(self,*a,**k):
+    _toplevel_init(self,*a,**k)
+    try:self.attributes('-alpha',0.0)
+    except tk.TclError:pass
+tk.Toplevel.__init__=_hidden_toplevel
+def hidden_root():
+    root=tk.Tk();root.attributes('-alpha',0.0);root.geometry('+-6000+-6000');return root
+
 class GUI(unittest.TestCase):
     def setUp(self):
         # Tk objects must be collected on the UI thread, not FTP worker threads.
         gc.collect();self.gc_enabled=gc.isenabled();gc.disable()
-        self.tmp=tempfile.TemporaryDirectory();self.base=Path(self.tmp.name);self.old=ui.STATE;ui.STATE=self.base/'workspace.json';self.root=tk.Tk();self.app=ui.App(self.root);self.root.update()
+        self.tmp=tempfile.TemporaryDirectory();self.base=Path(self.tmp.name);self.old=ui.STATE;ui.STATE=self.base/'workspace.json';self.root=hidden_root();self.app=ui.App(self.root);self.root.attributes('-alpha',0.0);self.root.geometry('+-6000+-6000');self.root.update()
+        # A modal that a test did not expect must fail fast instead of waiting on screen.
+        def unexpected(*a,**k):raise AssertionError(f'Unexpected dialog: {a[1:3]}')
+        self.guard=patch.object(ui,'ask_choice',side_effect=unexpected);self.guard.start()
     def tearDown(self):
+        self.guard.stop()
         for s in self.app.sessions:
             s.cancel_retry()
             if s.adapter:s.adapter.close()
@@ -63,7 +77,7 @@ class GUI(unittest.TestCase):
             s=self.app.add(p,'');s.toggle()
             try:
                 self.pump(lambda:s.connected and not s.busy);s.adapter.retries=0;server.drop_upload=True
-                with patch.object(s,'show_errors'),patch.object(ui.messagebox,'askyesnocancel',return_value=False):
+                with patch.object(s,'show_errors'),patch.object(ui,'ask_overwrite',return_value=False):
                     s.transfer(False,[Entry('first.bin',False,700000)]);s.transfer(False,[Entry('next.bin',False,9)])
                     self.pump(lambda:not s.connected and s.retry_after is not None)
                     self.pump(lambda:s.connected and not s.busy and not s.pending and (remote/'next.bin').exists())
@@ -82,7 +96,7 @@ class GUI(unittest.TestCase):
             if 'text' in w.keys():labels.append(str(w.cget('text')))
             for child in w.winfo_children():collect(child)
         collect(self.root)
-        self.assertNotIn('Fast UI',labels);self.assertNotIn('UI %',labels);self.assertIn('  /  '+ui.AUTHOR,labels)
+        self.assertNotIn('Fast UI',labels);self.assertNotIn('UI %',labels);self.assertIn('  '+ui.AUTHOR,labels)
     def test_drag_feedback_and_navigation(self):
         s=self.app.add(ui.default_profile('Console'),'');s.set_connection_state(True)
         s.remote.show('/',[Entry('folder',True,0),Entry('rom.bin',False,10)])
@@ -134,8 +148,31 @@ class GUI(unittest.TestCase):
             for _ in range(100):self.app.poll_events()
             self.assertEqual(ar.call_count+br.call_count,0)
         self.assertTrue(a.connected)
+    def test_simple_setup_helpers(self):
+        self.assertEqual(ui.parse_address(' ftp://192.168.1.5:2121/dev_hdd0 '),('192.168.1.5',2121,'FTP'))
+        self.assertEqual(ui.parse_address('10.0.0.7'),('10.0.0.7',None,None));self.assertEqual(ui.parse_address('sftp://deck@10.0.0.8'),('10.0.0.8',None,'SFTP'))
+        with self.assertRaises(ValueError):ui.parse_address('10.0.0.7:abc')
+        self.assertEqual(ui.guess_device('220 webMAN ftpd'),'PS3');self.assertEqual(ui.guess_device('220 ftpiiu everywhere'),'Wii U');self.assertEqual(ui.guess_device('SSH-2.0-OpenSSH','SFTP'),'Linux');self.assertIsNone(ui.guess_device('220 Welcome'))
+        self.assertTrue(all(name in ui.DEVICE_PRESETS for name in ui.DEVICE_ICONS))
+    def test_profile_dialog_presets_and_submit(self):
+        d=ui.ProfileDialog(self.app,ui.default_profile(),'');self.root.update()
+        self.assertEqual(d.vars['name'].get(),'');self.assertFalse(d.advanced.winfo_ismapped());self.assertFalse(d.login.winfo_ismapped())
+        d.vars['device'].set('PS4');d.device_changed();self.assertEqual(d.vars['port'].get(),'2121')
+        d.vars['port'].set('9999');d.vars['device'].set('Switch');d.device_changed();self.assertEqual(d.vars['port'].get(),'9999')
+        d.vars['device'].set('Steam Deck');d.device_changed();self.root.update();self.assertEqual(d.vars['protocol'].get(),'SFTP');self.assertEqual(d.vars['username'].get(),'deck');self.assertTrue(d.login.winfo_ismapped())
+        d.vars['host'].set('');d.submit();self.assertIn('IP address',d.error.get());self.assertIsNone(d.result)
+        d.vars['host'].set('192.168.1.9:2222');d.submit();p,password=d.result
+        self.assertEqual((p['host'],p['port'],p['name'],p['protocol']),('192.168.1.9',2222,'Steam Deck','SFTP'))
+    def test_remote_placeholder_states(self):
+        s=self.app.add(ui.default_profile('Empty'),'');self.root.update()
+        self.assertEqual(s.remote._placeholder_sig[0],'Device is not set up')
+        s.profile['host']='10.0.0.2';s.update_controls();self.assertEqual(s.remote._placeholder_sig[0],'Not connected')
+        s.connect_error='[WinError 10061] refused';s.update_controls();self.assertEqual(s.remote._placeholder_sig[0],'Could not connect')
+        s.set_connection_state(True);s.remote.show('/',[],False);self.assertEqual(s.remote._placeholder_sig[0],'This folder is empty')
+        s.remote.show('/',[Entry('a.bin',False,1)],False);self.assertIsNone(s.remote._placeholder_sig)
+        with patch.object(ui.messagebox,'showinfo') as info:s.set_connection_state(False);s.transfer(False);info.assert_called_once()
     def test_lanward_brand_and_legacy_storage(self):
-        self.assertEqual(self.root.title(),'LANward 0.10')
+        self.assertEqual(self.root.title(),'LANward '+ui.APP_VERSION)
         self.assertEqual(ui.CONFIG.name,'LocalFTP')
         self.assertEqual(ui.KEYRING_SERVICE,'LocalFTP')
         self.assertEqual(self.app.file_icons['brand_large'].width(),64)
@@ -155,7 +192,7 @@ class GUI(unittest.TestCase):
             p=ui.default_profile('Console');p.update(host='127.0.0.1',port=server.server_address[1],local=str(src),timeout=3);s=self.app.add(p,'');s.toggle()
             try:
                 self.pump(lambda:s.connected and not s.busy and bool(s.remote.current))
-                with patch.object(ui.messagebox,'askyesnocancel',return_value=False):
+                with patch.object(ui,'ask_overwrite',return_value=False):
                     s.transfer(False,[Entry('one.bin',False,90000)]);s.transfer(False,[Entry('two.bin',False,100000)])
                     self.assertEqual(len(s.pending),1)
                 self.pump(lambda:not s.busy and not s.pending);self.assertEqual(s.failed,[]);self.assertEqual((src/'one.bin').read_bytes(),(remote/'one.bin').read_bytes());self.assertEqual((src/'two.bin').read_bytes(),(remote/'two.bin').read_bytes());self.assertEqual(s.progress.get(),100);self.assertEqual(s.batch.snapshot()['completed'],2);self.assertEqual(s.overall.get(),100)
@@ -178,7 +215,7 @@ class GUI(unittest.TestCase):
             try:
                 self.pump(lambda:s.connected and not s.busy and s.remote.current=='/from')
                 key(s.remote.tree,'<Control-a>');self.assertEqual(len(s.remote.selected()),3)
-                with patch.object(ui.messagebox,'askyesnocancel',return_value=False),patch.object(s,'show_errors'):
+                with patch.object(ui,'ask_overwrite',return_value=False),patch.object(s,'show_errors'):
                     s.transfer(True);self.pump(lambda:not s.busy)
                 self.assertEqual((out/'a.bin').read_bytes(),(remote/'from'/'a.bin').read_bytes());self.assertEqual((out/'c.bin').read_bytes(),(remote/'from'/'c.bin').read_bytes());self.assertEqual((out/'b.bin').read_bytes(),b'local keep');self.assertEqual(s.batch.snapshot()['completed'],2);self.assertEqual(s.batch.snapshot()['failed_files'],1);self.assertEqual(len(s.failed),1);self.assertTrue(s.connected);self.assertEqual(server.connections,1)
                 self.assertLess(s.overall.get(),100);self.assertIn('b.bin',s.last_errors[0]);self.assertEqual(server.mlsd_calls,1)
@@ -203,7 +240,7 @@ class GUI(unittest.TestCase):
             p=ui.default_profile('Console');p.update(host='127.0.0.1',port=server.server_address[1],local=str(out),timeout=2);s=self.app.add(p,'');s.toggle()
             try:
                 self.pump(lambda:s.connected and not s.busy)
-                with patch.object(ui.messagebox,'askyesnocancel',return_value=False),patch.object(s,'show_errors'):
+                with patch.object(ui,'ask_overwrite',return_value=False),patch.object(s,'show_errors'):
                     s.transfer(True,[e for e in s.remote.entries.values() if e.name=='folder']);self.pump(lambda:not s.busy)
                 self.assertEqual(s.batch.snapshot()['total_files'],3);self.assertEqual(s.batch.snapshot()['completed'],2);self.assertTrue((out/'folder'/'empty').is_dir());self.assertEqual((out/'folder'/'nested'/'c.bin').read_bytes(),b'c'*70000)
                 a=out/'folder'/'a.bin';stamp=a.stat().st_mtime_ns
@@ -219,6 +256,13 @@ class GUI(unittest.TestCase):
             t.event_generate('<Control-v>');self.pump(lambda:not s.busy)
         self.assertEqual((dest/'one.bin').read_bytes(),b'one');self.assertEqual((src/'two.bin').read_bytes(),b'two');self.assertEqual(s.metrics['Completed'].get(),'2')
     def test_mouse_history_both_panes(self):
+        # Transparent test windows are skipped by Windows hit-testing; resolve the widget from pane geometry instead.
+        def containing(x,y):
+            for s in self.app.sessions:
+                for pane in (s.local,s.remote):
+                    t=pane.tree
+                    if t.winfo_rootx()<=x<t.winfo_rootx()+t.winfo_width() and t.winfo_rooty()<=y<t.winfo_rooty()+t.winfo_height():return t
+        self.root.winfo_containing=containing
         src=self.base/'src';src.mkdir();a=src/'a';b=src/'b';c=src/'c'
         for folder in (a,b,c):folder.mkdir()
         remote=self.base/'server';remote.mkdir();(remote/'one').mkdir();(remote/'two').mkdir()
@@ -264,7 +308,7 @@ class GUI(unittest.TestCase):
                 with patch.object(s,'external_upload') as upload,patch.object(ui.messagebox,'showinfo'):
                     self.app.handle_external_drop(s,'/',s.local.winfo_rootx()+5,s.local.winfo_rooty()+5,[str(src/'pack')])
                     self.app.handle_external_drop(s,'/stale',t.winfo_rootx()+x+5,t.winfo_rooty()+y+5,[str(src/'pack')]);upload.assert_not_called()
-                with patch.object(s,'show_errors'),patch.object(ui.messagebox,'askyesnocancel',side_effect=AssertionError('Drop must not prompt for overwrite')):
+                with patch.object(s,'show_errors'),patch.object(ui,'ask_overwrite',side_effect=AssertionError('Drop must not prompt for overwrite')):
                     self.app.external_drop.events.append((s,'/',t.winfo_rootx()+x+5,t.winfo_rooty()+y+5,[str(src/'ROM з пробілами.wsc'),str(src/'pack'),str(other/'conflict.bin'),str(other/'second.bin'),str(src/'pack')]))
                     # A second drop in blank space must enqueue in the current folder.
                     self.app.external_drop.events.append((s,'/',t.winfo_rootx()+10,t.winfo_rooty()+t.winfo_height()-10,[str(other/'second.bin')]))
