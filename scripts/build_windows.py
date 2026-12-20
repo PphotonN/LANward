@@ -94,7 +94,7 @@ def main():
         sys.stdout.reconfigure(errors='backslashreplace')
     with log_path.open('w', encoding='utf-8') as log:
         runner = Runner(log)
-        runner.write(f'LANward v0.16 | {platform.platform()} | {sys.version} | {sys.executable}\nProject: {ROOT}')
+        runner.write(f'LANward v0.17 | {platform.platform()} | {sys.version} | {sys.executable}\nProject: {ROOT}')
         try:
             if os.name != 'nt':
                 raise BuildError('This builder requires Windows. Use build-linux.sh on Linux.')

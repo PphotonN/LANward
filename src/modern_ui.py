@@ -362,8 +362,15 @@ class Sidebar(ttk.Frame):
         self.list=ttk.Frame(self);self.list.pack(fill='x')
         self.add_item=NavItem(self,'Add device',app.new,glyph=GLYPH['add']);self.add_item.pack(fill='x',pady=(2,0))
         ttk.Frame(self).pack(fill='both',expand=True)
+        self.update_item=NavItem(self,'',app.open_update,glyph=GLYPH['download'])  # shown only when a newer release exists
+        self.update_item.label.configure(fg=ACCENT);self.update_item.icon.configure(fg=ACCENT)
         self.find_item=NavItem(self,'Find devices',app.discover,glyph=GLYPH['search']);self.find_item.pack(fill='x')
         self.more_item=NavItem(self,'Settings',lambda:app.show_settings(),glyph=GLYPH['settings']);self.more_item.pack(fill='x')
+    def show_update(self,text):
+        if text:
+            self.update_item.label.configure(text=text)
+            if not self.update_item.winfo_manager():self.update_item.pack(fill='x',before=self.find_item)
+        elif self.update_item.winfo_manager():self.update_item.pack_forget()
     def icon_for(self,device):return device_icon(self,device or 'Other',22,PAGE)
     def render(self):
         app=self.app;active=app.active();sig=(app.settings_open(),)+tuple((str(s),s.profile['name'],s.profile.get('device'),s.profile.get('pinned'),s.connected,s.busy,getattr(s,'reachable',None),s is active) for s in app.sessions)

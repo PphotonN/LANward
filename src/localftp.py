@@ -1,5 +1,5 @@
 from __future__ import annotations
-import os, sys, json, time, uuid, threading, queue, posixpath, shutil, subprocess, socket, tkinter as tk, ftplib, logging, tempfile
+import os, sys, re, json, time, uuid, threading, queue, posixpath, shutil, subprocess, socket, tkinter as tk, ftplib, logging, tempfile
 from tkinter import ttk, messagebox, simpledialog, filedialog
 from pathlib import Path
 from collections import deque
@@ -20,7 +20,7 @@ from modern_ui import BG, PANEL, FIELD, LINE, FG, MUTED, FLYOUT
 BLUE=ACCENT; GREEN=SUCCESS; RED=DANGER
 GLYPH_RIGHT='▸'; GLYPH_DOWN='▾'
 APP_NAME='LANward'
-APP_VERSION='0.16.1'
+APP_VERSION='0.17.0'
 AUTHOR=''  # no author line in the interface
 UI_SCALE=85
 # Keep the legacy storage and credential namespaces for backwards compatibility.
@@ -56,6 +56,22 @@ def short_date(text,today=None):
     if f'{y}-{mo}-{d}'==today and hm:return hm
     if y==today[:4]:return f'{d}.{mo}'+(f' {hm}' if hm else '')
     return f'{d}.{mo}.{y}'
+
+RELEASES_API='https://api.github.com/repos/PphotonN/LANward/releases/latest'
+RELEASES_PAGE='https://github.com/PphotonN/LANward/releases/latest'
+
+def version_tuple(text):
+    """'v0.16.1' → (0, 16, 1); unknown text → ()."""
+    return tuple(int(x) for x in re.findall(r'\d+',text or '')[:3])
+
+def latest_release(timeout=6):
+    """Ask GitHub for the newest published release: (version, page URL), or None.
+    Only the app name and version go out (User-Agent); nothing about the user."""
+    import urllib.request
+    req=urllib.request.Request(RELEASES_API,headers={'Accept':'application/vnd.github+json','User-Agent':f'LANward/{APP_VERSION}'})
+    with urllib.request.urlopen(req,timeout=timeout) as r:data=json.loads(r.read().decode('utf-8'))
+    if data.get('draft') or data.get('prerelease') or not data.get('tag_name'):return None
+    return str(data['tag_name']).lstrip('vV'),data.get('html_url') or RELEASES_PAGE
 
 def set_changed(var,value):
     if var.get()!=value:var.set(value)
@@ -129,11 +145,15 @@ def friendly_error(text):
     return t
 
 def center(window,parent):
+    # Lay the window out while it is hidden, then show it once, already in place (no jump or flicker).
+    hidden=window.state()!='normal' or not window.winfo_ismapped()
+    if hidden:window.withdraw()
     window.update_idletasks()
     try:
         x=parent.winfo_rootx()+(parent.winfo_width()-window.winfo_reqwidth())//2;y=parent.winfo_rooty()+(parent.winfo_height()-window.winfo_reqheight())//3
         window.geometry(f'+{max(0,x)}+{max(0,y)}')
     except tk.TclError:pass
+    if hidden:window.deiconify()
 
 def ask_choice(parent,title,heading,message,choices,default=0):
     """Small modal with explicit buttons. choices: [(label, value, accent)]. Returns a value, or None if closed."""
@@ -159,7 +179,7 @@ class ProfileDialog(tk.Toplevel):
     """Simple device setup: device type, address and an optional name.
     Protocol details stay folded under 'Advanced settings'."""
     def __init__(self,app,p,password):
-        super().__init__(app.root);self.app=app;self.new=not any(x.profile.get('id')==p.get('id') for x in app.sessions);self.result=None;self.p=p.copy()
+        super().__init__(app.root);self.app=app;self.new=not any(x.profile.get('id')==p.get('id') for x in app.sessions);self.result=None;self.p=p.copy();self.withdraw()  # shown by center() when fully built
         self.title('Add device' if self.new else 'Connection settings');self.configure(bg=BG);self.resizable(False,False);self.transient(app.root)
         footer=ttk.Frame(self,padding=(28,10,28,20));footer.pack(side='bottom',fill='x');footer.columnconfigure(0,weight=1)
         frame=ttk.Frame(self,padding=(28,22,28,8));frame.pack(side='top',fill='both',expand=True);frame.columnconfigure(0,weight=1)
@@ -240,14 +260,23 @@ class ProfileDialog(tk.Toplevel):
             self.heading.configure(text='Add a device' if self.new else 'Connection settings');self.subtitle.configure(text='Start the FTP app on your console or PC and keep it on the same Wi-Fi / network as this computer.')
         self.update_login()
     def reserve_hint_space(self):
-        """Keep the window the same size whichever device is picked: reserve room for the longest hint."""
-        tallest=0
+        """Keep the window the same size whichever device is picked: reserve room for the longest hint.
+        Measured with the font only, so the window is not redrawn while it opens."""
+        f=tkfont.Font(font=ttk.Style().lookup('CardDesc.TLabel','font') or 'TkDefaultFont')
+        wrap=int(str(self.hint_label.cget('wraplength')) or 520);space=f.metrics('linespace');tallest=0
         for device in DEVICE_PRESETS:
-            self.hint.set(T(DEVICE_PRESETS[device].get('hint',''))+'  '+T('The IP address looks like 192.168.1.50; most FTP apps show it on screen.'))
-            self.hint_label.update_idletasks();tallest=max(tallest,self.hint_label.winfo_reqheight())
+            text=T(DEVICE_PRESETS[device].get('hint',''))+'  '+T('The IP address looks like 192.168.1.50; most FTP apps show it on screen.')
+            lines=0
+            for para in text.split('\n'):
+                lines+=1;line=''
+                for word in para.split(' '):
+                    trial=(line+' '+word) if line else word
+                    if line and f.measure(trial)>wrap:lines+=1;line=word
+                    else:line=trial
+            tallest=max(tallest,lines*space)
         info=self.hint_label.grid_info();pad=info.get('pady',(0,0))
         pad=sum(int(x) for x in (pad if isinstance(pad,(tuple,list)) else str(pad).split()))
-        self.hint_label.master.rowconfigure(int(info['row']),minsize=tallest+pad)
+        self.hint_label.master.rowconfigure(int(info['row']),minsize=tallest+pad+2)
         self.hint_label.grid_configure(sticky='nw')
     def update_hint(self):
         self.hint.set(T(DEVICE_PRESETS.get(self.vars['device'].get(),{}).get('hint',''))+'  '+T('The IP address looks like 192.168.1.50; most FTP apps show it on screen.'))
@@ -1071,6 +1100,7 @@ class Session(ttk.Frame):
 class App:
     def __init__(self,root):
         data=load(); i18n.set_language(os.environ.get('LANWARD_LANG') or data.get('language') or i18n.DEFAULT); self.language=data.get('language') or i18n.DEFAULT
+        self.check_updates=tk.BooleanVar(value=data.get('check_updates',True));self.update_info=None;self.update_results=queue.SimpleQueue();self.update_status=UIVar(value='')
         # The built exe carries the icon itself; running from source uses the .ico next to the code.
         ico=Path(__file__).resolve().parent.parent/'assets'/'lanward.ico'
         if not getattr(sys,'frozen',False) and ico.exists():
@@ -1105,6 +1135,8 @@ class App:
         # While LANward is the active window, quietly check which saved devices are reachable.
         self.probe_results=queue.SimpleQueue();self.probing=False;self.last_probe=0.;self.probe_id=self.root.after(1500,self.probe)
         root.bind('<FocusIn>',lambda e:self.probe_soon() if e.widget is root else None,add='+')
+        # Once per launch, a few seconds in: is there a newer release on GitHub? (Can be turned off in Settings.)
+        if self.check_updates.get() and not os.environ.get('LANWARD_NO_UPDATE_CHECK'):self.root.after(4000,self.check_for_update)
         for s in self.sessions:
             if s.profile.get('auto'):self.root.after(150,lambda s=s:s.toggle())
     def build_empty(self):
@@ -1245,7 +1277,14 @@ class App:
         card('Keyboard shortcuts','Shortcuts for files and devices.',lambda c:ttk.Button(c,text='Show',style='Card.TButton',command=self.shortcuts_help),'keyboard')
         card('Restore closed device','Bring back the last device you closed.',lambda c:ttk.Button(c,text='Restore',style='Card.TButton',command=self.restore),'restore')
         if os.name=='nt':card('Logs and settings',str(CONFIG),lambda c:ttk.Button(c,text='Open',style='Card.TButton',command=lambda:os.startfile(str(CONFIG))),'folder')
-        card(f'About {APP_NAME}','Copy files between this computer and consoles on the local network.',lambda c:ttk.Label(c,text=f'Version {APP_VERSION}',style='CardStrong.TLabel'),'info')
+        def updates(c):
+            f=ttk.Frame(c,style='Panel.TFrame')
+            ttk.Label(f,textvariable=self.update_status,style='CardDesc.TLabel').pack(side='left',padx=(0,12))
+            self.update_button=ttk.Button(f,style='Card.TButton');self.update_button.pack(side='left',padx=(0,16));self.refresh_update_controls()
+            ttk.Checkbutton(f,variable=self.check_updates,style='Card.TCheckbutton',command=self.persist).pack(side='left')
+            return f
+        card('Check for updates','When LANward starts, it asks GitHub whether a newer version is out.',updates,'sync')
+        card(f'About {APP_NAME}','Copy files between this computer and devices on the local network.',lambda c:ttk.Label(c,text=f'Version {APP_VERSION}',style='CardStrong.TLabel'),'info')
         return e
     def change_language(self,code):
         if code==self.language:return
@@ -1324,7 +1363,7 @@ class App:
     def persist(self):
         if self.loading:return
         try:
-            data=dict(language=self.language,profiles=[s.profile for s in self.sessions],closed=self.closed_profiles,active=self.sessions.index(self.active()) if self.active() else 0,ui_scale=UI_SCALE,fast_ui=True,v08_health_defaults=True)
+            data=dict(language=self.language,check_updates=bool(self.check_updates.get()),profiles=[s.profile for s in self.sessions],closed=self.closed_profiles,active=self.sessions.index(self.active()) if self.active() else 0,ui_scale=UI_SCALE,fast_ui=True,v08_health_defaults=True)
             sig=json.dumps(data,ensure_ascii=False,sort_keys=True)
             if getattr(self,'_saved_signature',None)!=sig:save(data);self._saved_signature=sig
         except OSError as e:self.root.title(APP_NAME+' — settings not saved: '+str(e))
@@ -1372,6 +1411,38 @@ class App:
                 self.probe_results.put(results)
             threading.Thread(target=work,daemon=True).start()
         self.probe_id=self.root.after(self.PROBE_EVERY,self.probe)
+    def check_for_update(self,manual=False):
+        if getattr(self,'_update_checking',False):return
+        self._update_checking=True
+        if manual:self.update_status.set('Checking…');self.refresh_update_controls()
+        def work():
+            try:result=('ok',latest_release())
+            except Exception as e:
+                logger.info('Update check failed: %s',e);result=('error',None)
+            self.update_results.put((manual,)+result)
+        threading.Thread(target=work,daemon=True).start()
+    def apply_update_results(self):
+        while True:
+            try:manual,state,found=self.update_results.get_nowait()
+            except queue.Empty:return
+            self._update_checking=False
+            if state=='error':
+                if manual:self.update_status.set('Could not check for updates')
+            elif found and version_tuple(found[0])>version_tuple(APP_VERSION):
+                self.update_info=found;self.update_status.set(f'Version {found[0]} is available')
+                logger.info('Update available: %s',found[0])
+            elif manual or not self.update_info:self.update_status.set('You have the latest version')
+            if hasattr(self,'tabs'):self.tabs.show_update(f'New version {self.update_info[0]}' if self.update_info else None)
+            self.refresh_update_controls()
+    def open_update(self):
+        import webbrowser
+        webbrowser.open((self.update_info or (None,RELEASES_PAGE))[1])
+    def refresh_update_controls(self):
+        btn=getattr(self,'update_button',None)
+        if btn is None or not btn.winfo_exists():return
+        if self.update_info:btn.configure(text='Download',style='CardAccent.TButton',command=self.open_update)
+        else:btn.configure(text='Check now',style='Card.TButton',command=lambda:self.check_for_update(True))
+        btn.state(['disabled'] if getattr(self,'_update_checking',False) else ['!disabled'])
     def apply_probe_results(self):
         changed=False
         while True:
@@ -1384,7 +1455,7 @@ class App:
                 if ok and s.auto_connect():changed=True
         if changed:self.tabs.signature=None;self.refresh_tabs()
     def poll(self):
-        try:self.apply_probe_results();self.poll_events()
+        try:self.apply_probe_results();self.apply_update_results();self.poll_events()
         except Exception:logger.exception('UI event processing failed')
         finally:
             if not getattr(self,'shutting_down',False):self.poll_id=self.root.after(16 if not self.events.empty() else 50,self.poll)

@@ -25,4 +25,4 @@
 
 ## Поточний стан
 
-Версія 0.16.1. Код у `src/` (Python 3.12, запуск `python src/localftp.py`), збірка exe — `scripts/Build-Windows.bat` → `dist/LANward.exe`. Історія змін — у [CHANGELOG.md](CHANGELOG.md).
+Версія 0.17. Код у `src/` (Python 3.12, запуск `python src/localftp.py`), збірка exe — `scripts/Build-Windows.bat` → `dist/LANward.exe`. Історія змін — у [CHANGELOG.md](CHANGELOG.md).

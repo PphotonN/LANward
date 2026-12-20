@@ -1,4 +1,4 @@
-import os as _os; _os.environ.setdefault('LANWARD_LANG','en')
+import os as _os; _os.environ.setdefault('LANWARD_LANG','en'); _os.environ['LANWARD_NO_UPDATE_CHECK']='1'  # tests never go online
 """GUI integration tests; run with a display (or xvfb-run on Linux)."""
 import os, tempfile, unittest, tkinter as tk, time, socketserver, threading, gc
 from pathlib import Path
@@ -177,6 +177,22 @@ class GUI(unittest.TestCase):
         self.assertEqual(pane.short_name('a.txt'),'a.txt')
         e=ui.Entry('Game (USA).nds',False,64*1024*1024,'2026-12-20 17:50')
         self.assertIn('Game (USA).nds',pane.details(e));self.assertIn('2026-12-20 17:50',pane.details(e))
+    def test_update_check(self):
+        def run(result):
+            with patch.object(ui,'latest_release',side_effect=result if isinstance(result,Exception) else None,return_value=None if isinstance(result,Exception) else result):
+                self.app.check_for_update(True);deadline=time.time()+5
+                while getattr(self.app,'_update_checking',False) and time.time()<deadline:self.root.update();time.sleep(.02)
+                self.root.update()
+        self.app.show_settings();self.root.update()
+        run(('0.0.1','https://example.invalid/old'))
+        self.assertIsNone(self.app.update_info);self.assertEqual(self.app.update_status.get(),'You have the latest version');self.assertFalse(self.app.tabs.update_item.winfo_manager())
+        run(OSError('offline'))
+        self.assertEqual(self.app.update_status.get(),'Could not check for updates')
+        run(('99.0.0','https://example.invalid/new'))
+        self.assertEqual(self.app.update_info,('99.0.0','https://example.invalid/new'))
+        self.assertTrue(self.app.tabs.update_item.winfo_manager());self.assertEqual(self.app.update_button.cget('text'),'Download')
+        self.assertEqual(ui.version_tuple('v0.16.1'),(0,16,1));self.assertGreater(ui.version_tuple('0.17.0'),ui.version_tuple('0.16.10'[:6]))
+        self.app.check_updates.set(False);self.app.persist();self.assertFalse(ui.load().get('check_updates'))
     def test_reachability_probe(self):
         import socket
         server=socket.socket();server.bind(('127.0.0.1',0));server.listen(4);port=server.getsockname()[1]
