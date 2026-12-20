@@ -1,6 +1,6 @@
 import os as _os; _os.environ.setdefault('LANWARD_LANG','en'); _os.environ['LANWARD_NO_UPDATE_CHECK']='1'  # tests never go online
 """GUI integration tests; run with a display (or xvfb-run on Linux)."""
-import os, tempfile, unittest, tkinter as tk, time, socketserver, threading, gc
+import os, re, tempfile, unittest, tkinter as tk, time, socketserver, threading, gc
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -193,6 +193,18 @@ class GUI(unittest.TestCase):
         self.assertTrue(self.app.tabs.update_item.winfo_manager());self.assertEqual(self.app.update_button.cget('text'),'Download')
         self.assertEqual(ui.version_tuple('v0.16.1'),(0,16,1));self.assertGreater(ui.version_tuple('0.17.0'),ui.version_tuple('0.16.10'[:6]))
         self.app.check_updates.set(False);self.app.persist();self.assertFalse(ui.load().get('check_updates'))
+    def test_window_position(self):
+        app,root=self.app,self.root
+        sw,sh=root.winfo_screenwidth(),root.winfo_screenheight()
+        def geo():
+            root.update_idletasks();m=re.match(r'^(\d+)x(\d+)\+(-?\d+)\+(-?\d+)$',root.tk.call('wm','geometry',root._w));return tuple(map(int,m.groups()))
+        app.place_window(dict(x=120,y=90,w=900,h=600,zoomed=False))
+        self.assertEqual(geo(),(900,600,120,90))  # same place as last time
+        app.place_window(dict(x=-40000,y=90,w=900,h=600))  # that monitor is gone
+        w,h,x,y=geo();self.assertTrue(abs(x+w/2-sw/2)<=2 and 0<=y<sh/2,(w,h,x,y,sw,sh))  # centred instead
+        app.place_window(None);w,h,x,y=geo();self.assertTrue(abs(x+w/2-sw/2)<=2)
+        app.place_window(dict(x=200,y=150,w=1000,h=700));geo();app.remember_geometry()
+        self.assertEqual({k:app.window_state()[k] for k in 'xywh'},dict(x=200,y=150,w=1000,h=700))
     def test_reachability_probe(self):
         import socket
         server=socket.socket();server.bind(('127.0.0.1',0));server.listen(4);port=server.getsockname()[1]

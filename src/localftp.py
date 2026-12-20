@@ -1108,6 +1108,7 @@ class App:
             except tk.TclError:pass
         i18n.install(); install_dpi(root)
         self.root=root;root.report_callback_exception=lambda typ,value,tb:logger.error('Tk callback failed',exc_info=(typ,value,tb)); self.events=queue.Queue(); self.sessions=[]; self.loading=True; root.title(f'{APP_NAME} {APP_VERSION}'); root.geometry('1200x780'); root.minsize(840,500); style(root); set_fast_rendering(root,True);apply_scale(root,UI_SCALE); self.file_icons=file_icons(root);root.iconphoto(True,self.file_icons['brand_large'],self.file_icons['brand']);dark_titlebars_everywhere(root)
+        self.place_window(data.get('window'))
         self.author=f'Version {APP_VERSION}';shell=ttk.Frame(root);shell.pack(fill='both',expand=True)
         self.tabs=Sidebar(shell,self);self.tabs.pack(side='left',fill='y');self.menu_btn=self.tabs.more_item
         self.notebook=ttk.Notebook(shell,style='Browser.TNotebook');self.notebook.pack(side='left',fill='both',expand=True);self.notebook.bind('<<NotebookTabChanged>>',self.on_tab_changed)
@@ -1363,7 +1364,7 @@ class App:
     def persist(self):
         if self.loading:return
         try:
-            data=dict(language=self.language,check_updates=bool(self.check_updates.get()),profiles=[s.profile for s in self.sessions],closed=self.closed_profiles,active=self.sessions.index(self.active()) if self.active() else 0,ui_scale=UI_SCALE,fast_ui=True,v08_health_defaults=True)
+            data=dict(language=self.language,check_updates=bool(self.check_updates.get()),window=self.window_state(),profiles=[s.profile for s in self.sessions],closed=self.closed_profiles,active=self.sessions.index(self.active()) if self.active() else 0,ui_scale=UI_SCALE,fast_ui=True,v08_health_defaults=True)
             sig=json.dumps(data,ensure_ascii=False,sort_keys=True)
             if getattr(self,'_saved_signature',None)!=sig:save(data);self._saved_signature=sig
         except OSError as e:self.root.title(APP_NAME+' — settings not saved: '+str(e))
@@ -1411,6 +1412,45 @@ class App:
                 self.probe_results.put(results)
             threading.Thread(target=work,daemon=True).start()
         self.probe_id=self.root.after(self.PROBE_EVERY,self.probe)
+    def on_screen(self,x,y,w,h):
+        """True when the window's title bar would be on a connected monitor."""
+        if os.name=='nt':
+            try:
+                import ctypes,ctypes.wintypes as W
+                user=ctypes.windll.user32
+                return all(user.MonitorFromPoint(W.POINT(px,y+20),0) for px in (x+40,x+w-40))  # 0 = MONITOR_DEFAULTTONULL
+            except Exception:pass
+        sw,sh=self.root.winfo_screenwidth(),self.root.winfo_screenheight()
+        return 0<=x and x+w<=sw and 0<=y and y+40<=sh
+    def place_window(self,saved):
+        """Open where it was last time if that place is still on a screen; otherwise centred."""
+        root=self.root;self._normal_geometry=None
+        try:
+            x,y,w,h=(int(saved[k]) for k in ('x','y','w','h'))
+            ok=w>=300 and h>=200 and self.on_screen(x,y,w,h)
+        except (TypeError,KeyError,ValueError):ok=False
+        if ok:
+            root.tk.call('wm','geometry',root._w,f'{w}x{h}+{x}+{y}')  # saved in screen pixels, no DPI scaling
+            if saved.get('zoomed'):root.after(0,lambda:root.state('zoomed'))
+        else:
+            # Centre on the main screen, before the window is first shown (no jump).
+            sw,sh=root.winfo_screenwidth(),root.winfo_screenheight()
+            w,h=min(round(1200*modern_ui.DPI),int(sw*.94)),min(round(780*modern_ui.DPI),int(sh*.9))
+            x,y=max(0,(sw-w)//2),max(0,(sh-h)//2-20)
+            root.tk.call('wm','geometry',root._w,f'{w}x{h}+{x}+{y}')
+        root.bind('<Configure>',self.remember_geometry,add='+')
+    def remember_geometry(self,event=None):
+        if event is not None and event.widget is not self.root:return
+        try:
+            if self.root.state()=='normal':self._normal_geometry=self.root.tk.call('wm','geometry',self.root._w)
+        except tk.TclError:pass
+    def window_state(self):
+        try:
+            geo=self._normal_geometry or self.root.tk.call('wm','geometry',self.root._w)
+            m=re.match(r'^(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)$',geo)
+            if not m:return None
+            return dict(w=int(m[1]),h=int(m[2]),x=int(m[3]),y=int(m[4]),zoomed=self.root.state()=='zoomed')
+        except (tk.TclError,AttributeError):return None
     def check_for_update(self,manual=False):
         if getattr(self,'_update_checking',False):return
         self._update_checking=True
