@@ -164,6 +164,19 @@ class GUI(unittest.TestCase):
         d.vars['host'].set('');d.submit();self.assertIn('IP address',d.error.get());self.assertIsNone(d.result)
         d.vars['host'].set('192.168.1.9:2222');d.submit();p,password=d.result
         self.assertEqual((p['host'],p['port'],p['name'],p['protocol']),('192.168.1.9',2222,'Steam Deck','SFTP'))
+    def test_reachability_probe(self):
+        import socket
+        server=socket.socket();server.bind(('127.0.0.1',0));server.listen(4);port=server.getsockname()[1]
+        closed=socket.socket();closed.bind(('127.0.0.1',0));dead=closed.getsockname()[1];closed.close()
+        try:
+            p=ui.default_profile('Up');p.update(host='127.0.0.1',port=port);a=self.app.add(p,'')
+            q=ui.default_profile('Down');q.update(host='127.0.0.1',port=dead);b=self.app.add(q,'')
+            with patch.object(self.app,'app_focused',return_value=True):
+                self.app.probe();deadline=time.time()+8
+                while (a.reachable is None or b.reachable is None) and time.time()<deadline:self.root.update();time.sleep(.05)
+            self.assertTrue(a.reachable);self.assertFalse(b.reachable)
+            self.assertEqual(a.remote._placeholder_sig[0],'Device is available');self.assertEqual(a.status.get(),'Available on the network');self.assertEqual(b.status.get(),'Not found on the network')
+        finally:server.close()
     def test_remote_placeholder_states(self):
         s=self.app.add(ui.default_profile('Empty'),'');self.root.update()
         self.assertEqual(s.remote._placeholder_sig[0],'Device is not set up')

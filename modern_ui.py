@@ -251,6 +251,7 @@ def decorate(root,s,_font=None):
                                           ('Danger.TButton','Page.button',DANGER,'text',pad)):
         _button(s,style,element);s.configure(style,foreground=fg,font=f(kind,10.5 if kind=='text' else 11),padding=padding,anchor='center')
         s.map(style,foreground=[('disabled',DISABLED if 'accent' not in element else '#7a7a7a'),('pressed',TEXT2 if 'accent' not in element else '#1a1a1a')])
+    for name in ('Icon.TButton','Nav.TButton','CardIcon.TButton','Link.TButton','CardLink.TButton'):s.configure(name,width=0)  # clam's default is 11 characters
     s.configure('Link.TButton',anchor='w');s.map('Link.TButton',foreground=[('active','#99dbff'),('disabled',DISABLED)])
     for style,element in (('Tile.Toolbutton','Card.tile'),('PageTile.Toolbutton','Page.tile')):
         _button(s,style,element,'Toolbutton');s.configure(style,foreground=TEXT,font=f('text',9.5),padding=(px(root,6),px(root,10)),anchor='center');s.map(style,foreground=[('disabled',DISABLED)])
@@ -365,7 +366,7 @@ class Sidebar(ttk.Frame):
         self.more_item=NavItem(self,'Settings',lambda:app.show_settings(),glyph=GLYPH['settings']);self.more_item.pack(fill='x')
     def icon_for(self,device):return device_icon(self,device or 'Other',22,PAGE)
     def render(self):
-        app=self.app;active=app.active();sig=(app.settings_open(),)+tuple((str(s),s.profile['name'],s.profile.get('device'),s.profile.get('pinned'),s.connected,s.busy,s is active) for s in app.sessions)
+        app=self.app;active=app.active();sig=(app.settings_open(),)+tuple((str(s),s.profile['name'],s.profile.get('device'),s.profile.get('pinned'),s.connected,s.busy,getattr(s,'reachable',None),s is active) for s in app.sessions)
         if sig==self.signature:return
         self.signature=sig;structure=tuple(app.sessions)
         if structure!=getattr(self,'structure',None):
@@ -377,7 +378,9 @@ class Sidebar(ttk.Frame):
                 item.pack(fill='x',pady=(0,2));self.buttons[s]=item
         for s in app.sessions:
             name=s.profile['name'];name=name if len(name)<=24 else name[:22]+'…'
-            badge,color=('●',ACCENT) if s.busy else ('●',SUCCESS) if s.connected else ('',MUTED)
+            # accent: working · green: connected or reachable · grey: not found on the network
+            reach=getattr(s,'reachable',None)
+            badge,color=('●',ACCENT) if s.busy else ('●',SUCCESS) if s.connected or reach else ('●','#6b6b6b') if reach is False else ('',MUTED)
             item=self.buttons[s];item.set(text=name,image=self.icon_for(s.profile.get('device')),badge=badge,badge_color=color)
             item.set_selected(s is active)
         self.more_item.set_selected(app.settings_open())

@@ -1,11 +1,11 @@
 from __future__ import annotations
-import os, sys, json, time, uuid, threading, queue, posixpath, shutil, subprocess, tkinter as tk, ftplib, logging, tempfile
+import os, sys, json, time, uuid, threading, queue, posixpath, shutil, subprocess, socket, tkinter as tk, ftplib, logging, tempfile
 from tkinter import ttk, messagebox, simpledialog, filedialog
 from pathlib import Path
 from collections import deque
 from resilience import Resilient, transient, connection_lost
 from discovery import scan, suggested_network
-import i18n
+import i18n, modern_ui
 from i18n import tr as T, UIVar
 from transfer_stats import Batch, plan_job, Work
 from remote_move import move_items
@@ -19,7 +19,7 @@ from modern_ui import BG, PANEL, FIELD, LINE, FG, MUTED, FLYOUT
 BLUE=ACCENT; GREEN=SUCCESS; RED=DANGER
 GLYPH_RIGHT='▸'; GLYPH_DOWN='▾'
 APP_NAME='LANward'
-APP_VERSION='0.13.0'
+APP_VERSION='0.14.0'
 AUTHOR='by BakAI'
 UI_SCALE=85
 # Keep the legacy storage and credential namespaces for backwards compatibility.
@@ -285,18 +285,26 @@ class ProfileDialog(tk.Toplevel):
             self.result=(p,password); self.destroy()
         except Exception as e:self.error.set(str(e));self.bell()
 
+IDLE_STATUS={T(x) for x in ('Disconnected','Available on the network','Not found on the network')}|{'Disconnected','Available on the network','Not found on the network'}
+
+def reachable(host,port,timeout=1.5):
+    """True when something accepts TCP connections on host:port. Nothing is sent and no login happens."""
+    try:
+        with socket.create_connection((host,int(port)),timeout=timeout):return True
+    except (OSError,ValueError):return False
+
 class FilePane(ttk.Frame):
     def __init__(self,parent,session,remote):
         super().__init__(parent,padding=(14,12,10,10),style='Card.TFrame'); self.session=session; self.remote=remote; self.entries={}; self.history=[]; self.index=-1; self.path=tk.StringVar(value=''); self.current=''
-        top=ttk.Frame(self,style='Panel.TFrame'); top.pack(fill='x',pady=(0,8)); ttk.Label(top,text=GLYPH['device' if remote else 'pc'],style='CardIcon.TLabel').pack(side='left',padx=(0,10)); self.title_label=ttk.Label(top,padding=(0,3),style='CardTitle.TLabel');self.title_label.pack(side='left');self.set_title(); ttk.Button(top,text='New folder',style='Card.TButton',command=lambda:session.mkdir(remote)).pack(side='right')
+        top=ttk.Frame(self,style='Panel.TFrame'); top.pack(fill='x',pady=(0,8)); self.title_icon=ttk.Label(top,style='CardTitle.TLabel');self.title_icon.pack(side='left',padx=(0,10)); self.title_label=ttk.Label(top,padding=(0,3),style='CardTitle.TLabel');self.title_label.pack(side='left',fill='x',expand=True);self.set_title(); self.newfolder_btn=ttk.Button(top,text=GLYPH['newfolder'],style='CardIcon.TButton',command=lambda:session.mkdir(remote));self.newfolder_btn.pack(side='right',before=self.title_label)
         nav=ttk.Frame(self,style='Panel.TFrame'); nav.pack(fill='x',pady=(0,6))
         self.nav_buttons=[]
         for glyph,fn in [('back',lambda:self.travel(-1)),('forward',lambda:self.travel(1)),('up',self.up),('refresh',lambda:self.go(self.current,False))]:
-            btn=ttk.Button(nav,text=GLYPH[glyph],width=2,style='Nav.TButton',command=fn);btn.pack(side='left',padx=(0,2));self.nav_buttons.append(btn)
+            btn=ttk.Button(nav,text=GLYPH[glyph],style='CardIcon.TButton',command=fn);btn.pack(side='left');self.nav_buttons.append(btn)
         for btn in self.nav_buttons:btn.state(['disabled'])
         addr=ttk.Entry(nav,textvariable=self.path,style='Card.TEntry'); self.address_entry=addr;addr.pack(side='left',fill='x',expand=True,padx=(6,0)); addr.bind('<Return>',lambda e:(self.go(self.path.get()),self.focus_list(),'break')[-1])
-        if not remote: ttk.Button(nav,text=GLYPH['folder'],width=2,style='Nav.TButton',command=self.browse).pack(side='left',padx=(2,0))
-        body=ttk.Frame(self,style='Panel.TFrame'); body.pack(fill='both',expand=True,pady=(4,0)); self.tree=ttk.Treeview(body,columns=('size','modified'),show='tree headings',selectmode='extended'); self.tree.heading('#0',text='Name'); self.tree.heading('size',text='Size'); self.tree.heading('modified',text='Modified'); self.tree.column('#0',width=240,minwidth=100); self.tree.column('size',width=90,anchor='e',stretch=False); self.tree.column('modified',width=135,stretch=False); scroll=ttk.Scrollbar(body,orient='vertical',command=self.tree.yview); self.tree.configure(yscrollcommand=scroll.set); self.tree.pack(side='left',fill='both',expand=True); scroll.pack(side='right',fill='y'); self.tree.tag_configure('even',background=CARD); self.tree.tag_configure('odd',background=CARD); self.tree.tag_configure('link',foreground=MUTED)
+        if not remote: ttk.Button(nav,text=GLYPH['folder'],style='CardIcon.TButton',command=self.browse).pack(side='right',padx=(4,0),before=addr)
+        body=ttk.Frame(self,style='Panel.TFrame'); body.pack(fill='both',expand=True,pady=(4,0)); self.tree=ttk.Treeview(body,columns=('size','modified'),show='tree headings',selectmode='extended'); self.tree.heading('#0',text='Name'); self.tree.heading('size',text='Size'); self.tree.heading('modified',text='Modified'); self.tree.column('#0',width=200,minwidth=80,stretch=True); self.tree.column('size',width=90,anchor='e',stretch=False); self.tree.column('modified',width=135,stretch=False); scroll=self.scroll=ttk.Scrollbar(body,orient='vertical',command=self.tree.yview); self.tree.configure(yscrollcommand=self.scrolled); scroll.pack(side='right',fill='y'); self.tree.pack(side='left',fill='both',expand=True); self.tree.tag_configure('even',background=CARD); self.tree.tag_configure('odd',background=CARD); self.tree.tag_configure('link',foreground=MUTED)
         for col in ('#0','size','modified'):self.tree.heading(col,command=lambda c=col:self.sort(c))
         self.sort_col='#0';self.sort_reverse=False;self._row_tags={}
         self.tree.bind('<Double-1>',self.open); self.tree.bind('<Button-3>',self.context); self.tree.bind('<ButtonPress-1>',self.drag_start,add='+'); self.tree.bind('<B1-Motion>',self.drag_motion,add='+'); self.tree.bind('<ButtonRelease-1>',self.drag_end,add='+')
@@ -305,7 +313,9 @@ class FilePane(ttk.Frame):
             self.tree.bind('<'+key+'>',lambda e,fn=fn:self.shortcut(fn))
         self.tree.bind('<KeyPress>',self.control_key,add='+')
         self.tree.bind('<Control-a>',self.control_key);self.tree.bind('<Control-c>',self.control_key);self.tree.bind('<Control-x>',self.control_key);self.tree.bind('<Control-v>',self.control_key)
-        self.count=UIVar(value='0 items'); self.count_label=ttk.Label(self,textvariable=self.count,style='CardMuted.TLabel');self.count_label.pack(anchor='w',pady=(6,0))
+        self.count=UIVar(value='0 items'); self.count_label=ttk.Label(self,textvariable=self.count,style='CardMuted.TLabel');self.count_label.pack(side='bottom',anchor='w',pady=(6,0),before=body)
+        # Narrow panels drop the date, then the size column, instead of cutting them off.
+        self._columns=None;self.tree.bind('<Configure>',self.fit_columns,add='+');body.bind('<Configure>',self.fit_placeholder,add='+')
         self._drop_key=None;self._drop_row=None
         self.drop_edges=[tk.Frame(self,bg=BLUE,bd=0,highlightthickness=0,takefocus=0) for _ in range(4)]
         self.tree.tag_configure('drop_target',background='#1d4a60',foreground='#ffffff')
@@ -321,6 +331,21 @@ class FilePane(ttk.Frame):
         for w in (self.placeholder,self.placeholder_icon,self.placeholder_title,self.placeholder_text):w.bind('<Button-3>',self.context)
     def set_title(self):
         self.title_label.configure(text=(self.session.profile['name'] or 'Device') if self.remote else 'This PC')
+        # The device panel shows the device chosen in the connection settings.
+        image=device_icon(self,(self.session.profile.get('device') or 'Other') if self.remote else 'Computer',20,CARD)
+        if str(self.title_icon.cget('image'))!=str(image):self.title_icon.configure(image=image)
+    def scrolled(self,first,last):
+        """Show the scrollbar only when there is something to scroll."""
+        self.scroll.set(first,last);needed=float(first)>0 or float(last)<1
+        if needed and not self.scroll.winfo_manager():self.scroll.pack(side='right',fill='y',before=self.tree)
+        elif not needed and self.scroll.winfo_manager():self.scroll.pack_forget()
+    def fit_columns(self,event=None):
+        width=self.tree.winfo_width()/modern_ui.DPI
+        columns=('size','modified') if width>=420 else ('size',) if width>=250 else ()
+        if columns!=self._columns:self._columns=columns;self.tree.configure(displaycolumns=columns)
+    def fit_placeholder(self,event):
+        wrap=max(160,int(event.width/modern_ui.DPI)-60)
+        if getattr(self,'_wrap',None)!=wrap:self._wrap=wrap;self.placeholder_text.configure(wraplength=wrap)
     def set_placeholder(self,title=None,text='',button=None,command=None,full=False):
         if title is None:
             if self._placeholder_sig is not None:self.placeholder.place_forget();self._placeholder_sig=None
@@ -328,7 +353,7 @@ class FilePane(ttk.Frame):
         sig=(title,text,button,command,full)
         if sig==self._placeholder_sig:return
         self._placeholder_sig=sig;self.placeholder_title.configure(text=title);self.placeholder_text.configure(text=text)
-        icon={'Not connected':'connect','Connecting…':'sync','Could not connect':'error','Device is not set up':'settings'}.get(title,'folder');self.placeholder_icon.configure(text=GLYPH[icon])
+        icon={'Not connected':'connect','Device is available':'wifi','Connecting…':'sync','Could not connect':'error','Device is not set up':'settings'}.get(title,'folder');self.placeholder_icon.configure(text=GLYPH[icon])
         if button:self.placeholder_button.configure(text=button,command=command);self.placeholder_button.pack(pady=(14,0))
         else:self.placeholder_button.pack_forget()
         if full:self.placeholder.place(in_=self.tree,x=0,y=0,relwidth=1,relheight=1)
@@ -527,14 +552,21 @@ class FilePane(ttk.Frame):
 class Session(ttk.Frame):
     def __init__(self,app,p,password=''):
         super().__init__(app.notebook); self.app=app; self.profile=p; self.password=password; self.adapter=None; self.connected=False; self.busy=False; self.cancel=threading.Event(); self.closed=False; self.pending=deque(); self.failed=[]; self.current_job=None; self.retry_after=None; self.retry_count=0; self.want_connection=False; self.disconnect_requested=False; self.last_activity=time.monotonic(); self.queue_paused=False; self.status=UIVar(value='Disconnected'); self.progress=tk.DoubleVar(value=0); self.detail=UIVar(value='No transfers yet'); self.url=UIVar(); self.remote_clipboard=None; self.clipboard=None;self.active_pane=None;self.operation=None;self.last_errors=[]; self.batch=Batch();self.plan_requests=queue.SimpleQueue();self._stats_dirty=False;self._last_stats_render=0.;self.update_url()
-        self.connect_error=None;self.details_open=False;self.rate=tk.StringVar(value='')
+        self.connect_error=None;self.reachable=None;self.details_open=False;self.rate=tk.StringVar(value='')
         self.page_title=tk.StringVar();header=ttk.Frame(self,padding=(28,18,24,10)); header.pack(fill='x'); header.columnconfigure(0,weight=1)
         ttk.Label(header,textvariable=self.page_title,style='Title.TLabel').grid(row=0,column=0,sticky='w')
         line=ttk.Frame(header);line.grid(row=1,column=0,sticky='w',pady=(2,0));self.connection_dot=ttk.Label(line,text='●',style='Offline.TLabel');self.connection_dot.pack(side='left',padx=(0,6));ttk.Label(line,textvariable=self.status,style='Status.TLabel').pack(side='left');ttk.Label(line,text='  ·  ',style='Muted.TLabel').pack(side='left');ttk.Label(line,textvariable=self.url,style='Muted.TLabel').pack(side='left');self.protocol_label=ttk.Label(line,style='Muted.TLabel');self.protocol_label.pack(side='left',padx=(8,0))
         buttons=ttk.Frame(header);buttons.grid(row=0,column=1,rowspan=2,sticky='e');ttk.Button(buttons,text='Settings',command=lambda:app.edit(self)).pack(side='left',padx=(0,8));self.connect_btn=ttk.Button(buttons,text='Connect',style='Accent.TButton',width=12,command=self.toggle);self.connect_btn.pack(side='left')
         panes=ttk.Panedwindow(self,orient='horizontal'); self.local=FilePane(panes,self,False); self.remote=FilePane(panes,self,True); panes.add(self.local,weight=1); panes.add(self.remote,weight=1)
-        actions=ttk.Frame(self,padding=(24,4,24,6)); ttk.Button(actions,text='Send to device  →',style='Accent.TButton',command=lambda:self.transfer(False)).pack(side='left'); ttk.Button(actions,text='←  Download to PC',command=lambda:self.transfer(True)).pack(side='left',padx=8); ttk.Label(actions,text='or drag files between the panels',style='Muted.TLabel').pack(side='left',padx=8)
-        self.cancel_btn=ttk.Button(actions,text='Stop',command=self.stop);self.cancel_btn.pack(side='right');self.queue_btn=ttk.Button(actions,text='Queue',command=self.queue_dialog);self.queue_btn.pack(side='right',padx=8)
+        actions=ttk.Frame(self,padding=(24,4,24,6)); ttk.Button(actions,text='Send to device  →',style='Accent.TButton',command=lambda:self.transfer(False)).pack(side='left'); ttk.Button(actions,text='←  Download to PC',command=lambda:self.transfer(True)).pack(side='left',padx=8); hint=ttk.Label(actions,text='or drag files between the panels',style='Muted.TLabel')
+        self.cancel_btn=ttk.Button(actions,text='Stop',command=self.stop);self.cancel_btn.pack(side='right');self.queue_btn=ttk.Button(actions,text='Queue',command=self.queue_dialog);self.queue_btn.pack(side='right',padx=8);hint.pack(side='left',padx=8)
+        def fit_hint(event):
+            # The drag hint is the first thing to go when the window is narrow.
+            need=sum(w.winfo_reqwidth() for w in actions.winfo_children())+round(60*modern_ui.DPI);show=event.width>=need
+            if show!=bool(hint.winfo_manager()):
+                if show:hint.pack(side='left',padx=8)
+                else:hint.pack_forget()
+        actions.bind('<Configure>',fit_hint)
         # Compact transfer card. The detailed metrics stay one click away.
         footer=ttk.Frame(self,padding=(18,14,14,14),style='Card.TFrame'); self.queue_label=UIVar(value='');self.overall=tk.DoubleVar(value=0);self.overall_text=UIVar(value='');self.metrics={k:UIVar(value='—') for k in ('Files','Completed','Remaining','Transferred','Avg. speed','ETA')}
         footer.columnconfigure(0,weight=1)
@@ -578,9 +610,15 @@ class Session(ttk.Frame):
             r.set_placeholder('Connecting…',f'Trying {where}. This can take a few seconds.',full=True)
         elif self.connect_error:
             r.set_placeholder('Could not connect',f'{friendly_error(self.connect_error)}\n\nCheck that the {device if device not in ("Computer","Other") else "device"} is on, its FTP app is running, and the IP address and port are correct.','Try again',self.toggle,True)
+        elif self.reachable:
+            r.set_placeholder('Device is available',f'{p["name"]} is on the network. Press Connect to open its files.','Connect',self.toggle,True)
         else:
             what='your '+device if device not in ('Computer','Other') else 'the device'
             r.set_placeholder('Not connected',f'Start the FTP app on {what}, then press Connect.','Connect',self.toggle,True)
+        if not self.connected and not self.busy and self.status.get() in IDLE_STATUS:
+            self.status.set('Available on the network' if self.reachable else 'Not found on the network' if self.reachable is False else 'Disconnected')
+    def set_reachable(self,value):
+        if value!=self.reachable:self.reachable=value;self.update_controls()
     def emit(self,event,*args):self.app.events.put((self,event,args))
     def trust(self,host,typ,fp):
         evt=threading.Event(); result=[]; self.emit('trust',host,typ,fp,evt,result)
@@ -961,6 +999,9 @@ class App:
         for session in self.sessions:self.external_drop.register_pane(session)
         if self.external_drop.error:logger.warning(self.external_drop.error)
         root.bind('<ButtonPress>',self.mouse_button,add='+')
+        # While LANward is the active window, quietly check which saved devices are reachable.
+        self.probe_results=queue.SimpleQueue();self.probing=False;self.last_probe=0.;self.probe_id=self.root.after(1500,self.probe)
+        root.bind('<FocusIn>',lambda e:self.probe_soon() if e.widget is root else None,add='+')
         for s in self.sessions:
             if s.profile.get('auto'):self.root.after(150,lambda s=s:s.toggle())
     def build_empty(self):
@@ -1206,8 +1247,39 @@ class App:
         if destination is None:destination=pane.drop_destination(x,y)
         pane.focus_list();session.active_pane=pane
         session.external_upload(paths,destination)
+    PROBE_EVERY=10000
+    def app_focused(self):
+        try:return self.root.focus_displayof() is not None
+        except (tk.TclError,KeyError):return False
+    def probe_soon(self):
+        if time.monotonic()-self.last_probe>3 and not self.probing:
+            if self.probe_id:self.root.after_cancel(self.probe_id)
+            self.probe_id=self.root.after(300,self.probe)
+    def probe(self):
+        self.probe_id=None
+        if getattr(self,'shutting_down',False):return
+        targets=[(s,s.profile['host'],s.profile['port']) for s in self.sessions if s.profile.get('host') and not s.connected and not s.busy]
+        if targets and not self.probing and self.app_focused():
+            self.probing=True;self.last_probe=time.monotonic()
+            def work():
+                results={}
+                threads=[threading.Thread(target=lambda t=t:results.__setitem__(t[0],reachable(t[1],t[2])),daemon=True) for t in targets[:16]]
+                for t in threads:t.start()
+                for t in threads:t.join(3)
+                self.probe_results.put(results)
+            threading.Thread(target=work,daemon=True).start()
+        self.probe_id=self.root.after(self.PROBE_EVERY,self.probe)
+    def apply_probe_results(self):
+        changed=False
+        while True:
+            try:results=self.probe_results.get_nowait()
+            except queue.Empty:break
+            self.probing=False
+            for s,ok in results.items():
+                if s in self.sessions and not s.connected and s.reachable!=ok:s.set_reachable(ok);changed=True
+        if changed:self.tabs.signature=None;self.refresh_tabs()
     def poll(self):
-        try:self.poll_events()
+        try:self.apply_probe_results();self.poll_events()
         except Exception:logger.exception('UI event processing failed')
         finally:
             if not getattr(self,'shutting_down',False):self.poll_id=self.root.after(16 if not self.events.empty() else 50,self.poll)

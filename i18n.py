@@ -87,7 +87,8 @@ UK = {
     'Delete (Del)': 'Видалити (Del)', 'New folder (Ctrl+Shift+N)': 'Нова папка (Ctrl+Shift+N)', 'Refresh (F5)': 'Оновити (F5)', 'Open in Explorer': 'Відкрити в Провіднику',
     'Local folder': 'Локальна папка', 'current folder': 'поточна папка',
     # session
-    'Disconnected': 'Відключено', 'Connected': 'Підключено', 'No transfers yet': 'Передач ще не було', 'Send to device  →': 'Надіслати на пристрій  →',
+    'Disconnected': 'Відключено', 'Available on the network': 'Доступний у мережі', 'Not found on the network': 'Не знайдено в мережі',
+    'Device is available': 'Пристрій доступний', 'Connected': 'Підключено', 'No transfers yet': 'Передач ще не було', 'Send to device  →': 'Надіслати на пристрій  →',
     '←  Download to PC': '←  Завантажити на ПК', 'or drag files between the panels': 'або перетягніть файли між панелями', 'not set up': 'не налаштовано',
     'Select files and press Send, or drag them to the other panel.': 'Виберіть файли й натисніть «Надіслати» або перетягніть їх в іншу панель.',
     'Current file': 'Поточний файл', 'Files': 'Файли', 'Completed': 'Готово', 'Remaining': 'Залишилось', 'Transferred': 'Передано', 'Avg. speed': 'Сер. швидкість', 'ETA': 'Залишок часу',
@@ -168,6 +169,7 @@ PATTERNS = [
     (r'^Trying (.+)\. This can take a few seconds\.$', lambda m: f'Підключення до {m[1]}. Це може тривати кілька секунд.'),
     (r'^(.*)\n\nCheck that the (.+) is on, its FTP app is running, and the IP address and port are correct\.$', lambda m: f'{tr(m[1])}\n\nПеревірте, що {tr_device(m[2])} увімкнено, FTP-програма запущена, а IP-адреса й порт правильні.'),
     (r'^Start the FTP app on (.+), then press Connect\.$', lambda m: f'Запустіть FTP-програму на {tr_device(m[1])}, потім натисніть «Підключити».'),
+    (r'^(.+) is on the network\. Press Connect to open its files\.$', lambda m: f'{m[1]} у мережі. Натисніть «Підключити», щоб відкрити файли.'),
     (r'^Reconnecting \((\d+)/(\d+)\)…$', lambda m: f'Перепідключення ({m[1]}/{m[2]})…'),
     (r'^Connect to (.+) first, then send or download files\.$', lambda m: f'Спершу підключіться до {m[1]}, потім надсилайте чи завантажуйте файли.'),
     (r'^Select files or folders in the (left|right) panel first$', lambda m: f'Спершу виберіть файли чи папки в {"лівій" if m[1]=="left" else "правій"} панелі'),
