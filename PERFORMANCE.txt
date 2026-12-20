@@ -1,0 +1,12 @@
+LANward v0.8 vs v0.9 — synthetic UI benchmark (Linux/Xvfb, same container)
+All values milliseconds; one comparative run per version, approximate.
+Operation                               v0.8      v0.9
+Initial listing, 10,000 files           362.37    151.00
+Refresh unchanged listing, 10,000       302.80     19.83
+Sort 10,000 already size-ordered rows    226.17      8.14
+500 idle polls, 6 open tabs              113.68      1.38
+500 direct stats renders, 10k files       95.59      6.34
+
+This measures local Tk/Python work including update_idletasks, not end-to-end latency,
+FPS, CPU percentage, transfer throughput or actual Windows EXE performance.
+The new version uses Fast UI enabled (default); rounded mode is optional.
