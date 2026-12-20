@@ -5,6 +5,67 @@ antialiased images used as ttk 9-slice elements, generated once at start-up."""
 import os, tkinter as tk, tkinter.font as tkfont
 from tkinter import ttk
 from ui_assets import ASSETS
+import fluent_icons
+import re
+
+# ---- display scaling ---------------------------------------------------------------------------
+# LANward declares itself DPI aware, so Windows no longer stretches a 96-dpi bitmap of the
+# window (that stretch was what made everything look soft at 125-200% scaling). Tk scales point
+# sized fonts by itself; pixel paddings, window sizes and images are scaled here by DPI.
+DPI=1.0
+SCALED_OPTIONS=('padding','padx','pady','ipadx','ipady','wraplength')
+
+def enable_dpi_awareness():
+    """Call before the first tk.Tk()."""
+    if os.name!='nt':return
+    import ctypes
+    try:ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        try:ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:pass
+
+def _scaled(value):
+    if isinstance(value,bool):return value
+    if isinstance(value,(int,float)):return round(value*DPI)
+    if isinstance(value,(tuple,list)) and value and all(isinstance(v,(int,float)) and not isinstance(v,bool) for v in value):return tuple(round(v*DPI) for v in value)
+    if isinstance(value,str) and re.fullmatch(r'\d+( \d+)*',value):return ' '.join(str(round(int(v)*DPI)) for v in value.split())
+    return value
+
+def install_dpi(root):
+    """Measure the display scale once and scale pixel options from then on."""
+    global DPI
+    if getattr(tk,'_lanward_dpi',False):return
+    try:DPI=max(1.0,round(root.winfo_fpixels('1i')/96,2))
+    except tk.TclError:DPI=1.0
+    if DPI<1.1:DPI=1.0;return
+    tk._lanward_dpi=True
+    original=tk.Misc._options
+    def _options(self,cnf,kw=None):
+        cnf=dict(tk._cnfmerge((cnf,kw)) if kw else tk._cnfmerge(cnf) or {})
+        for key in SCALED_OPTIONS:
+            if key in cnf:cnf[key]=_scaled(cnf[key])
+        return original(self,cnf)
+    tk.Misc._options=_options
+    column=ttk.Treeview.column
+    def scaled_column(self,col,option=None,**kw):
+        for key in ('width','minwidth'):
+            if isinstance(kw.get(key),int):kw[key]=round(kw[key]*DPI)
+        return column(self,col,option,**kw)
+    ttk.Treeview.column=scaled_column
+    geometry=tk.Wm.wm_geometry
+    def wm_geometry(self,newGeometry=None):
+        if isinstance(newGeometry,str):
+            m=re.match(r'^(\d+)x(\d+)(.*)$',newGeometry)
+            if m:
+                w=min(round(int(m[1])*DPI),int(self.winfo_screenwidth()*.94));h=min(round(int(m[2])*DPI),int(self.winfo_screenheight()*.9))
+                newGeometry=f'{w}x{h}{m[3]}'
+        return geometry(self,newGeometry)
+    tk.Wm.wm_geometry=tk.Wm.geometry=wm_geometry
+    minsize=tk.Wm.wm_minsize
+    def wm_minsize(self,width=None,height=None):
+        if isinstance(width,int) and isinstance(height,int):width,height=round(width*DPI),round(height*DPI)
+        return minsize(self,width,height)
+    tk.Wm.wm_minsize=tk.Wm.minsize=wm_minsize
 
 PAGE='#202020';CARD='#2b2b2b';CARD_STROKE='#1d1d1d';CONTROL='#2d2d2d';CONTROL_HOVER='#323232';CONTROL_CARD='#373737';CONTROL_CARD_HOVER='#3d3d3d'
 STROKE='#383838';STROKE_CARD='#444444';TEXT='#ffffff';TEXT2='#c9c9c9';MUTED='#9e9e9e';DISABLED='#6b6b6b'
@@ -17,7 +78,7 @@ BG=PAGE;PANEL=CARD;FIELD=CONTROL;FG=TEXT;LINE=STROKE;LIST_BG=CARD
 GLYPH=dict(back='\ue72b',forward='\ue72a',up='\ue74a',refresh='\ue72c',add='\ue710',settings='\ue713',search='\ue721',folder='\ue8b7',
            newfolder='\ue8f4',pc='\ue7f4',more='\ue712',upload='\ue898',download='\ue896',stop='\ue71a',queue='\ue8fd',info='\ue946',
            down='\ue70d',right='\ue76c',close='\ue8bb',connect='\ue703',wifi='\ue701',error='\ue783',check='\ue73e',game='\ue7fc',
-           help='\ue897',keyboard='\ue765',log='\ue7c3',restore='\ue7a7',device='\ue772',sync='\ue895')
+           help='\ue897',language='\ue774',keyboard='\ue765',log='\ue7c3',restore='\ue7a7',device='\ue772',sync='\ue895')
 
 # (style, background, foreground, font kind, size in points at 100%)
 TEXT_STYLES=[('TLabel',PAGE,TEXT,'text',10.5),('Muted.TLabel',PAGE,MUTED,'text',10),('Header.TLabel',PAGE,MUTED,'semi',9),
@@ -35,7 +96,15 @@ def images(root):
     if not hasattr(root,'_localftp_images'):root._localftp_images={k:tk.PhotoImage(master=root,data=v) for k,v in ASSETS.items()}
     return root._localftp_images
 
-def file_icons(root):return {k:images(root)[k] for k in ('folder','file','local','remote','brand','brand_large')}
+def file_icons(root):
+    """Vector icons drawn for the current DPI (the old 16 px bitmaps looked soft and dated)."""
+    icons={k:images(root)[k] for k in ('local','remote')}
+    row=px(root,18)
+    icons.update(folder=fluent_icons.folder_icon(root,row,CARD,px(root,8)),file=fluent_icons.file_icon(root,row,CARD,px(root,8)),
+                 brand=fluent_icons.brand_icon(root,px(root,30),PAGE),brand_large=fluent_icons.brand_icon(root,64,PAGE))
+    return icons
+
+def device_icon(root,name,size,bg=PAGE):return fluent_icons.device_icon(root,name,px(root,size),bg)
 
 def font_families(root):
     if not hasattr(root,'_fluent_families'):
@@ -52,7 +121,7 @@ def font(root,kind='text',size=10.5):
     family,weight=font_families(root)[kind];ratio=getattr(root,'_ui_percent',85)/100
     return (family,max(7,round(size*ratio)),weight)
 
-def px(root,n):return max(1,round(n*getattr(root,'_ui_percent',85)/100))
+def px(root,n):return max(1,round(n*getattr(root,'_ui_percent',85)/100*DPI))
 
 def has_glyphs(root):return 'Segoe' in font_families(root)['icons'][0]
 
@@ -253,8 +322,8 @@ class NavItem(tk.Frame):
         self.bar=tk.Frame(self,bg=ACCENT,width=max(2,px(root,3)),height=px(root,16))
         if image is not None:self.icon=tk.Label(self,image=image,bg=PAGE,bd=0)
         else:self.icon=tk.Label(self,text=glyph or '',font=font(root,'icons',12),fg=TEXT,bg=PAGE,width=2,bd=0)
-        self.icon.pack(side='left',padx=(px(root,14),px(root,10)))
-        self.badge=tk.Label(self,text=badge,font=font(root,'text',9),fg=MUTED,bg=PAGE,bd=0);self.badge.pack(side='right',padx=(4,px(root,12)))
+        self.icon.pack(side='left',padx=(14,10))
+        self.badge=tk.Label(self,text=badge,font=font(root,'text',9),fg=MUTED,bg=PAGE,bd=0);self.badge.pack(side='right',padx=(4,12))
         self.label=tk.Label(self,text=text,font=font(root,'text',10.5),fg=TEXT,bg=PAGE,anchor='w',bd=0);self.label.pack(side='left',fill='x',expand=True)
         for w in (self,self.icon,self.label,self.badge,self.bar):
             w.bind('<Enter>',lambda e:self.set_hover(True));w.bind('<Leave>',self.leave);w.bind('<ButtonRelease-1>',self.click)
@@ -283,23 +352,20 @@ class NavItem(tk.Frame):
 class Sidebar(ttk.Frame):
     """Left navigation like Windows 11 Settings: app title, devices, actions."""
     def __init__(self,parent,app):
-        root=parent.winfo_toplevel();super().__init__(parent,padding=(px(root,8),px(root,12),px(root,8),px(root,10)),width=px(root,280));self.app=app;self.signature=None;self.buttons={};self.big_icons={}
+        root=parent.winfo_toplevel();super().__init__(parent,padding=(8,12,8,10),width=px(root,280));self.app=app;self.signature=None;self.buttons={};self.big_icons={}
         self.pack_propagate(False)
-        title=ttk.Frame(self);title.pack(fill='x',padx=px(root,10),pady=(px(root,6),px(root,18)))
-        ttk.Label(title,image=app.file_icons['brand']).pack(side='left');t=ttk.Frame(title);t.pack(side='left',padx=(px(root,10),0))
+        title=ttk.Frame(self);title.pack(fill='x',padx=10,pady=(6,18))
+        ttk.Label(title,image=app.file_icons['brand']).pack(side='left');t=ttk.Frame(title);t.pack(side='left',padx=(10,0))
         ttk.Label(t,text='LANward',style='AppTitle.TLabel').pack(anchor='w');ttk.Label(t,text=getattr(app,'author','by BakAI'),style='NavGroup.TLabel').pack(anchor='w')
-        ttk.Label(self,text='Devices',style='NavGroup.TLabel').pack(anchor='w',padx=px(root,14),pady=(0,px(root,4)))
+        ttk.Label(self,text='Devices',style='NavGroup.TLabel').pack(anchor='w',padx=14,pady=(0,4))
         self.list=ttk.Frame(self);self.list.pack(fill='x')
-        self.add_item=NavItem(self,'Add device',app.new,glyph=GLYPH['add']);self.add_item.pack(fill='x',pady=(px(root,2),0))
+        self.add_item=NavItem(self,'Add device',app.new,glyph=GLYPH['add']);self.add_item.pack(fill='x',pady=(2,0))
         ttk.Frame(self).pack(fill='both',expand=True)
         self.find_item=NavItem(self,'Find devices',app.discover,glyph=GLYPH['search']);self.find_item.pack(fill='x')
-        self.more_item=NavItem(self,'More',lambda:app.app_menu(),glyph=GLYPH['more']);self.more_item.pack(fill='x')
-    def icon_for(self,device):
-        if device not in self.big_icons:
-            icons=self.app.icons;self.big_icons[device]=icons.get(device,icons['Other']).zoom(2)
-        return self.big_icons[device]
+        self.more_item=NavItem(self,'Settings',lambda:app.show_settings(),glyph=GLYPH['settings']);self.more_item.pack(fill='x')
+    def icon_for(self,device):return device_icon(self,device or 'Other',22,PAGE)
     def render(self):
-        app=self.app;active=app.active();sig=tuple((str(s),s.profile['name'],s.profile.get('device'),s.profile.get('pinned'),s.connected,s.busy,s is active) for s in app.sessions)
+        app=self.app;active=app.active();sig=(app.settings_open(),)+tuple((str(s),s.profile['name'],s.profile.get('device'),s.profile.get('pinned'),s.connected,s.busy,s is active) for s in app.sessions)
         if sig==self.signature:return
         self.signature=sig;structure=tuple(app.sessions)
         if structure!=getattr(self,'structure',None):
@@ -308,11 +374,12 @@ class Sidebar(ttk.Frame):
             self.buttons={}
             for s in app.sessions:
                 item=NavItem(self.list,s.profile['name'],lambda s=s:app.select_tab(s),image=self.icon_for(s.profile.get('device')),menu=lambda e,s=s:app.menu_for(s,e),middle=lambda s=s:app.close(s))
-                item.pack(fill='x',pady=(0,px(self,2)));self.buttons[s]=item
+                item.pack(fill='x',pady=(0,2));self.buttons[s]=item
         for s in app.sessions:
             name=s.profile['name'];name=name if len(name)<=24 else name[:22]+'…'
             badge,color=('●',ACCENT) if s.busy else ('●',SUCCESS) if s.connected else ('',MUTED)
             item=self.buttons[s];item.set(text=name,image=self.icon_for(s.profile.get('device')),badge=badge,badge_color=color)
             item.set_selected(s is active)
+        self.more_item.set_selected(app.settings_open())
 
 TabStrip=Sidebar

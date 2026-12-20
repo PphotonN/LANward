@@ -1,3 +1,4 @@
+import os as _os; _os.environ.setdefault('LANWARD_LANG','en')
 """GUI integration tests; run with a display (or xvfb-run on Linux)."""
 import os, tempfile, unittest, tkinter as tk, time, socketserver, threading, gc
 from pathlib import Path
@@ -180,7 +181,7 @@ class GUI(unittest.TestCase):
         with patch.dict('sys.modules',{'keyring':SimpleNamespace(get_password=lambda service,pid: 'saved' if service=='LocalFTP' and pid==p['id'] else '')}):
             self.assertEqual(self.app.get_password(p),'saved')
     def test_pin_persist_and_drag(self):
-        a=self.app.add(ui.default_profile('PS3'),'');b=self.app.add(ui.default_profile('Switch'),'');self.app.pin(b);self.root.update();self.assertEqual(self.app.sessions,[b,a]);self.assertTrue(ui.load()['profiles'][0]['pinned']);self.assertEqual(len(self.app.icons),len(ui.DEVICE_ICONS));self.app.notebook.select(b);self.root.update()
+        a=self.app.add(ui.default_profile('PS3'),'');b=self.app.add(ui.default_profile('Switch'),'');self.app.pin(b);self.root.update();self.assertEqual(self.app.sessions,[b,a]);self.assertTrue(ui.load()['profiles'][0]['pinned']);import fluent_icons;self.assertTrue(set(ui.DEVICE_ICONS)<=set(fluent_icons.DEVICES));self.app.notebook.select(b);self.root.update()
         # Simulate the release of an actual internal drag over the other panel.
         b.set_connection_state(True);b.remote.show('/',[]);self.root.update();b.local.drag=(0,0,'0',[Entry('a.bin',False,5)])
         with patch.object(b,'transfer') as transfer:

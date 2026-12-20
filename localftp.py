@@ -1,14 +1,15 @@
 from __future__ import annotations
-import os, sys, json, time, uuid, threading, queue, posixpath, shutil, tkinter as tk, ftplib, logging, tempfile
+import os, sys, json, time, uuid, threading, queue, posixpath, shutil, subprocess, tkinter as tk, ftplib, logging, tempfile
 from tkinter import ttk, messagebox, simpledialog, filedialog
 from pathlib import Path
 from collections import deque
 from resilience import Resilient, transient, connection_lost
 from discovery import scan, suggested_network
-from device_icons import make_icons
+import i18n
+from i18n import tr as T, UIVar
 from transfer_stats import Batch, plan_job, Work
 from remote_move import move_items
-from modern_ui import decorate, file_icons, Sidebar, dark_titlebars_everywhere, apply_scale, set_fast_rendering, set_default_font, GLYPH, has_glyphs, ACCENT, CARD, SUCCESS, DANGER, CONTROL_CARD
+from modern_ui import device_icon, enable_dpi_awareness, install_dpi, CONTROL, decorate, file_icons, Sidebar, dark_titlebars_everywhere, apply_scale, set_fast_rendering, set_default_font, GLYPH, has_glyphs, ACCENT, CARD, SUCCESS, DANGER, CONTROL_CARD
 from mouse_nav import MouseNavigation
 from external_drop import ExternalDrop, upload_groups
 from backend import FTP, SFTP, Entry, Cancelled, remote_join, remote_parent, local_entries, upload_tree, download_tree, safe_local_child
@@ -18,7 +19,7 @@ from modern_ui import BG, PANEL, FIELD, LINE, FG, MUTED, FLYOUT
 BLUE=ACCENT; GREEN=SUCCESS; RED=DANGER
 GLYPH_RIGHT='▸'; GLYPH_DOWN='▾'
 APP_NAME='LANward'
-APP_VERSION='0.12.0'
+APP_VERSION='0.13.0'
 AUTHOR='by BakAI'
 UI_SCALE=85
 # Keep the legacy storage and credential namespaces for backwards compatibility.
@@ -163,7 +164,7 @@ class ProfileDialog(tk.Toplevel):
         device_label=ttk.Label(frame,text='Device',style='Section.TLabel');device_label.grid(row=2,column=0,sticky='w')
         tiles=ttk.Frame(frame);tiles.grid(row=3,column=0,sticky='ew',pady=(8,18));self.tile_images={}
         for i,name in enumerate(DEVICE_ICONS):
-            self.tile_images[name]=app.icons[name].zoom(2)
+            self.tile_images[name]=device_icon(app.root,name,30,CONTROL)
             ttk.Radiobutton(tiles,text=name,image=self.tile_images[name],compound='top',value=name,variable=self.vars['device'],style='PageTile.Toolbutton',command=self.device_changed).grid(row=i//7,column=i%7,padx=2,pady=2,sticky='nsew')
         for c in range(7):tiles.columnconfigure(c,weight=1,uniform='tile')
         connection_label=ttk.Label(frame,text='Connection',style='Section.TLabel');connection_label.grid(row=4,column=0,sticky='w')
@@ -200,7 +201,7 @@ class ProfileDialog(tk.Toplevel):
             c=ttk.Frame(adv,style='Card.TFrame',padding=(18,8,14,8));c.grid(row=i,column=0,sticky='ew',pady=(3,0));c.columnconfigure(0,weight=1)
             ttk.Label(c,text=label,style='CardText.TLabel').grid(row=0,column=0,sticky='w');ttk.Label(c,text=desc,style='CardDesc.TLabel').grid(row=1,column=0,sticky='w')
             ttk.Checkbutton(c,variable=self.vars[key],style='Card.TCheckbutton').grid(row=0,column=1,rowspan=2,sticky='e')
-        self.error=tk.StringVar();ttk.Label(footer,textvariable=self.error,style='Error.TLabel',wraplength=560,justify='left').grid(row=0,column=0,sticky='w')
+        self.error=UIVar();ttk.Label(footer,textvariable=self.error,style='Error.TLabel',wraplength=560,justify='left').grid(row=0,column=0,sticky='w')
         buttons=ttk.Frame(footer);buttons.grid(row=1,column=0,sticky='ew',pady=(8,0));buttons.columnconfigure((0,1),weight=1,uniform='b')
         ttk.Button(buttons,text='Save and connect' if self.new else 'Save',style='Accent.TButton',command=self.submit).grid(row=0,column=0,sticky='ew',padx=(0,4));ttk.Button(buttons,text='Cancel',command=self.destroy).grid(row=0,column=1,sticky='ew',padx=(4,0))
         for var in (self.vars['username'],self.vars['password']):var.trace_add('write',lambda *a:self.update_login())
@@ -226,7 +227,7 @@ class ProfileDialog(tk.Toplevel):
             self.heading.configure(text='Add a device' if self.new else 'Connection settings');self.subtitle.configure(text='Start the FTP app on your console or PC and keep it on the same Wi-Fi / network as this computer.')
         self.update_login()
     def update_hint(self):
-        self.hint.set(DEVICE_PRESETS.get(self.vars['device'].get(),{}).get('hint','')+'  The IP address looks like 192.168.1.50; most FTP apps show it on screen.')
+        self.hint.set(T(DEVICE_PRESETS.get(self.vars['device'].get(),{}).get('hint',''))+'  '+T('The IP address looks like 192.168.1.50; most FTP apps show it on screen.'))
     def device_changed(self):
         device=self.vars['device'].get();new=preset(device)
         for key,value in new.items():
@@ -304,7 +305,7 @@ class FilePane(ttk.Frame):
             self.tree.bind('<'+key+'>',lambda e,fn=fn:self.shortcut(fn))
         self.tree.bind('<KeyPress>',self.control_key,add='+')
         self.tree.bind('<Control-a>',self.control_key);self.tree.bind('<Control-c>',self.control_key);self.tree.bind('<Control-x>',self.control_key);self.tree.bind('<Control-v>',self.control_key)
-        self.count=tk.StringVar(value='0 items'); self.count_label=ttk.Label(self,textvariable=self.count,style='CardMuted.TLabel');self.count_label.pack(anchor='w',pady=(6,0))
+        self.count=UIVar(value='0 items'); self.count_label=ttk.Label(self,textvariable=self.count,style='CardMuted.TLabel');self.count_label.pack(anchor='w',pady=(6,0))
         self._drop_key=None;self._drop_row=None
         self.drop_edges=[tk.Frame(self,bg=BLUE,bd=0,highlightthickness=0,takefocus=0) for _ in range(4)]
         self.tree.tag_configure('drop_target',background='#1d4a60',foreground='#ffffff')
@@ -500,7 +501,7 @@ class FilePane(ttk.Frame):
         self.update_headings()
     def update_headings(self):
         for c,name in (('#0','Name'),('size','Size'),('modified','Modified')):
-            text=name+('  ▾' if self.sort_reverse else '  ▴') if c==self.sort_col else name
+            text=T(name)+('  ▾' if self.sort_reverse else '  ▴') if c==self.sort_col else T(name)
             if self.tree.heading(c,'text')!=text:self.tree.heading(c,text=text)
     def update_navigation(self):
         ready=bool(self.current) and (not self.remote or self.session.connected)
@@ -525,7 +526,7 @@ class FilePane(ttk.Frame):
 
 class Session(ttk.Frame):
     def __init__(self,app,p,password=''):
-        super().__init__(app.notebook); self.app=app; self.profile=p; self.password=password; self.adapter=None; self.connected=False; self.busy=False; self.cancel=threading.Event(); self.closed=False; self.pending=deque(); self.failed=[]; self.current_job=None; self.retry_after=None; self.retry_count=0; self.want_connection=False; self.disconnect_requested=False; self.last_activity=time.monotonic(); self.queue_paused=False; self.status=tk.StringVar(value='Disconnected'); self.progress=tk.DoubleVar(value=0); self.detail=tk.StringVar(value='No transfers yet'); self.url=tk.StringVar(); self.remote_clipboard=None; self.clipboard=None;self.active_pane=None;self.operation=None;self.last_errors=[]; self.batch=Batch();self.plan_requests=queue.SimpleQueue();self._stats_dirty=False;self._last_stats_render=0.;self.update_url()
+        super().__init__(app.notebook); self.app=app; self.profile=p; self.password=password; self.adapter=None; self.connected=False; self.busy=False; self.cancel=threading.Event(); self.closed=False; self.pending=deque(); self.failed=[]; self.current_job=None; self.retry_after=None; self.retry_count=0; self.want_connection=False; self.disconnect_requested=False; self.last_activity=time.monotonic(); self.queue_paused=False; self.status=UIVar(value='Disconnected'); self.progress=tk.DoubleVar(value=0); self.detail=UIVar(value='No transfers yet'); self.url=UIVar(); self.remote_clipboard=None; self.clipboard=None;self.active_pane=None;self.operation=None;self.last_errors=[]; self.batch=Batch();self.plan_requests=queue.SimpleQueue();self._stats_dirty=False;self._last_stats_render=0.;self.update_url()
         self.connect_error=None;self.details_open=False;self.rate=tk.StringVar(value='')
         self.page_title=tk.StringVar();header=ttk.Frame(self,padding=(28,18,24,10)); header.pack(fill='x'); header.columnconfigure(0,weight=1)
         ttk.Label(header,textvariable=self.page_title,style='Title.TLabel').grid(row=0,column=0,sticky='w')
@@ -535,7 +536,7 @@ class Session(ttk.Frame):
         actions=ttk.Frame(self,padding=(24,4,24,6)); ttk.Button(actions,text='Send to device  →',style='Accent.TButton',command=lambda:self.transfer(False)).pack(side='left'); ttk.Button(actions,text='←  Download to PC',command=lambda:self.transfer(True)).pack(side='left',padx=8); ttk.Label(actions,text='or drag files between the panels',style='Muted.TLabel').pack(side='left',padx=8)
         self.cancel_btn=ttk.Button(actions,text='Stop',command=self.stop);self.cancel_btn.pack(side='right');self.queue_btn=ttk.Button(actions,text='Queue',command=self.queue_dialog);self.queue_btn.pack(side='right',padx=8)
         # Compact transfer card. The detailed metrics stay one click away.
-        footer=ttk.Frame(self,padding=(18,14,14,14),style='Card.TFrame'); self.queue_label=tk.StringVar(value='');self.overall=tk.DoubleVar(value=0);self.overall_text=tk.StringVar(value='');self.metrics={k:tk.StringVar(value='—') for k in ('Files','Completed','Remaining','Transferred','Avg. speed','ETA')}
+        footer=ttk.Frame(self,padding=(18,14,14,14),style='Card.TFrame'); self.queue_label=UIVar(value='');self.overall=tk.DoubleVar(value=0);self.overall_text=UIVar(value='');self.metrics={k:UIVar(value='—') for k in ('Files','Completed','Remaining','Transferred','Avg. speed','ETA')}
         footer.columnconfigure(0,weight=1)
         ttk.Label(footer,textvariable=self.detail,style='CardStrong.TLabel').grid(row=0,column=0,sticky='w');ttk.Label(footer,textvariable=self.rate,style='CardText.TLabel').grid(row=0,column=1,sticky='e',padx=(12,0))
         self.details_btn=ttk.Button(footer,text='Details ▸',style='CardLink.TButton',command=self.toggle_details);self.details_btn.grid(row=0,column=2,sticky='e',padx=(10,0))
@@ -933,7 +934,9 @@ class Session(ttk.Frame):
 
 class App:
     def __init__(self,root):
-        self.root=root;root.report_callback_exception=lambda typ,value,tb:logger.error('Tk callback failed',exc_info=(typ,value,tb)); self.events=queue.Queue(); self.sessions=[]; self.loading=True; root.title(f'{APP_NAME} {APP_VERSION}'); root.geometry('1200x780'); root.minsize(840,500); data=load(); style(root); set_fast_rendering(root,True);apply_scale(root,UI_SCALE); self.icons=make_icons(root);self.file_icons=file_icons(root);root.iconphoto(True,self.file_icons['brand_large'],self.file_icons['brand']);dark_titlebars_everywhere(root)
+        data=load(); i18n.set_language(os.environ.get('LANWARD_LANG') or data.get('language') or i18n.DEFAULT); self.language=data.get('language') or i18n.DEFAULT
+        i18n.install(); install_dpi(root)
+        self.root=root;root.report_callback_exception=lambda typ,value,tb:logger.error('Tk callback failed',exc_info=(typ,value,tb)); self.events=queue.Queue(); self.sessions=[]; self.loading=True; root.title(f'{APP_NAME} {APP_VERSION}'); root.geometry('1200x780'); root.minsize(840,500); style(root); set_fast_rendering(root,True);apply_scale(root,UI_SCALE); self.file_icons=file_icons(root);root.iconphoto(True,self.file_icons['brand_large'],self.file_icons['brand']);dark_titlebars_everywhere(root)
         self.author=AUTHOR;shell=ttk.Frame(root);shell.pack(fill='both',expand=True)
         self.tabs=Sidebar(shell,self);self.tabs.pack(side='left',fill='y');self.menu_btn=self.tabs.more_item
         self.notebook=ttk.Notebook(shell,style='Browser.TNotebook');self.notebook.pack(side='left',fill='both',expand=True);self.notebook.bind('<<NotebookTabChanged>>',self.on_tab_changed)
@@ -1030,7 +1033,7 @@ class App:
         box=ttk.Frame(f,style='Card.TFrame',padding=(10,8,10,8));box.pack(fill='both',expand=True,pady=8)
         t=ttk.Treeview(box,columns=('device','host','port','protocol','banner'),show='headings',selectmode='browse');t.pack(fill='both',expand=True)
         for col,w,title in [('device',95,'Device'),('host',120,'IP address'),('port',60,'Port'),('protocol',75,'Type'),('banner',330,'Server says')]:t.heading(col,text=title);t.column(col,width=w,stretch=col=='banner')
-        events=queue.Queue();stop=threading.Event();status=tk.StringVar(value='');ttk.Label(f,textvariable=status,style='Status.TLabel').pack(anchor='w')
+        events=queue.Queue();stop=threading.Event();status=UIVar(value='');ttk.Label(f,textvariable=status,style='Status.TLabel').pack(anchor='w')
         def start():
             if startbtn.instate(['disabled']):return
             network=net.get(); portlist=ports.get().split(',');stop.clear();t.delete(*t.get_children());startbtn.state(['disabled']);status.set('Searching… this takes a few seconds.')
@@ -1076,6 +1079,40 @@ class App:
                 import keyring; return keyring.get_password(KEYRING_SERVICE,p['id']) or ''
             except Exception:return ''
         return ''
+    def settings_open(self):
+        page=getattr(self,'settings_page',None);return page is not None and self.notebook.select()==str(page)
+    def show_settings(self):
+        if getattr(self,'settings_page',None) is None:
+            self.settings_page=self.build_settings();self.notebook.add(self.settings_page,text='Settings')
+        self.notebook.select(self.settings_page);self.refresh_tabs()
+    def build_settings(self):
+        e=ttk.Frame(self.notebook,padding=(28,18,28,24));box=ttk.Frame(e);box.pack(fill='x',anchor='n')
+        ttk.Label(box,text='Settings',style='Title.TLabel').pack(anchor='w',pady=(0,20))
+        def card(title,desc,make,glyph):
+            c=ttk.Frame(box,style='Card.TFrame',padding=(16,12,16,12));c.pack(fill='x',pady=(0,3));c.columnconfigure(1,weight=1)
+            ttk.Label(c,text=GLYPH[glyph],style='CardIcon.TLabel').grid(row=0,column=0,rowspan=2,padx=(0,16))
+            ttk.Label(c,text=title,style='CardText.TLabel').grid(row=0,column=1,sticky='sw');ttk.Label(c,text=desc,style='CardDesc.TLabel').grid(row=1,column=1,sticky='nw')
+            make(c).grid(row=0,column=2,rowspan=2,sticky='e')
+        names=list(i18n.LANGUAGES.values());codes=list(i18n.LANGUAGES)
+        self.language_var=tk.StringVar(value=i18n.LANGUAGES.get(self.language,names[0]))
+        def language(c):
+            box=ttk.Combobox(c,textvariable=self.language_var,values=names,state='readonly',width=14,style='Card.TCombobox');box.bind('<<ComboboxSelected>>',lambda ev:self.change_language(codes[names.index(self.language_var.get())]));return box
+        card('Interface language','Takes effect after LANward restarts.',language,'language')
+        card('Keyboard shortcuts','Shortcuts for files and devices.',lambda c:ttk.Button(c,text='Show',style='Card.TButton',command=self.shortcuts_help),'keyboard')
+        card('Restore closed device','Bring back the last device you closed.',lambda c:ttk.Button(c,text='Restore',style='Card.TButton',command=self.restore),'restore')
+        if os.name=='nt':card('Logs and settings',str(CONFIG),lambda c:ttk.Button(c,text='Open',style='Card.TButton',command=lambda:os.startfile(str(CONFIG))),'folder')
+        card(f'{APP_NAME} {APP_VERSION}',AUTHOR,lambda c:ttk.Frame(c,style='Panel.TFrame'),'help')
+        return e
+    def change_language(self,code):
+        if code==self.language:return
+        self.language=code;self.persist()
+        if ask_choice(self.root,'Language changed','Restart LANward to switch the language.','',[('Later',False,False),('Restart now',True,True)],default=1):self.restart()
+    def restart(self):
+        if any(s.busy or s.pending or s.failed for s in self.sessions):self.shutdown();return
+        env={k:v for k,v in os.environ.items() if not k.startswith(('_MEI','_PYI'))};env['PYINSTALLER_RESET_ENVIRONMENT']='1'
+        args=[sys.executable] if getattr(sys,'frozen',False) else [sys.executable,os.path.abspath(__file__)]
+        self.shutdown()
+        if getattr(self,'shutting_down',False):subprocess.Popen(args,env=env,close_fds=True)
     def show_empty(self):
         if str(self.empty) not in self.notebook.tabs():self.notebook.add(self.empty,text='Start')
     def add(self,p,password,select=True):
@@ -1143,16 +1180,16 @@ class App:
     def persist(self):
         if self.loading:return
         try:
-            data=dict(profiles=[s.profile for s in self.sessions],closed=self.closed_profiles,active=self.sessions.index(self.active()) if self.active() else 0,ui_scale=UI_SCALE,fast_ui=True,v08_health_defaults=True)
+            data=dict(language=self.language,profiles=[s.profile for s in self.sessions],closed=self.closed_profiles,active=self.sessions.index(self.active()) if self.active() else 0,ui_scale=UI_SCALE,fast_ui=True,v08_health_defaults=True)
             sig=json.dumps(data,ensure_ascii=False,sort_keys=True)
             if getattr(self,'_saved_signature',None)!=sig:save(data);self._saved_signature=sig
         except OSError as e:self.root.title(APP_NAME+' — settings not saved: '+str(e))
     def refresh_tabs(self):
         if hasattr(self,'external_drop'):self.external_drop.set_active(self.active())
         for s in self.sessions:
-            text=('◆ ' if s.profile.get('pinned') else '')+('◉ ' if s.busy else '● ' if s.connected else '○ ')+s.profile['name'];image=self.icons.get(s.profile.get('device'),self.icons['Other']);sig=(text,str(image))
-            if getattr(s,'_tab_sig',None)!=sig:
-                self.notebook.tab(s,text=text,image=image,compound='left');s._tab_sig=sig
+            text=('◆ ' if s.profile.get('pinned') else '')+('◉ ' if s.busy else '● ' if s.connected else '○ ')+s.profile['name']
+            if getattr(s,'_tab_sig',None)!=text:
+                self.notebook.tab(s,text=text);s._tab_sig=text
         self.tabs.render()
     def handle_external_drop(self,session,folder,x,y,paths,destination=None):
         if session.closed or session not in self.sessions or self.active() is not session:return
@@ -1273,8 +1310,8 @@ class App:
         self.shutting_down=True;self.root.after_cancel(self.poll_id); self.root.destroy()
 
 def main():
-    root=tk.Tk();App(root);root.mainloop()
+    enable_dpi_awareness();root=tk.Tk();App(root);root.mainloop()
 if __name__=='__main__':
     if '--self-test' in sys.argv:
-        root=tk.Tk();app=App(root);root.update();root.destroy()
+        enable_dpi_awareness();root=tk.Tk();app=App(root);root.update();root.destroy()
     else:main()

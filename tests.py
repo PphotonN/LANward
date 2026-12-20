@@ -158,5 +158,14 @@ class Tests(unittest.TestCase):
     def test_mlsd_time(self):
         from backend import mlsd_time
         self.assertRegex(mlsd_time('20240102030405'),r'^2024-01-0[12] \d\d:\d\d$');self.assertEqual(mlsd_time('weird'),'weird')
+    def test_ukrainian_translation(self):
+        import i18n
+        old=i18n.LANG;i18n.set_language('uk')
+        try:
+            self.assertEqual(i18n.tr('Connect'),'Підключити');self.assertEqual(i18n.tr('21 items'),'21 елемент');self.assertEqual(i18n.tr('3 items'),'3 елементи')
+            self.assertEqual(i18n.tr('Start the FTP app on your PS3, then press Connect.'),'Запустіть FTP-програму на PS3, потім натисніть «Підключити».')
+            self.assertEqual(i18n.tr('192.168.1.5'),'192.168.1.5');self.assertEqual(i18n.tr('Queue (4)'),'Черга (4)')
+            i18n.set_language('en');self.assertEqual(i18n.tr('Connect'),'Connect')
+        finally:i18n.set_language(old)
 
 if __name__=='__main__':unittest.main(verbosity=2)
