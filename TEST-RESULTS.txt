@@ -1,38 +1,4 @@
-LANward v0.10 — Linux/Xvfb
-TkDND dependency unavailable locally; tests call event handlers with synthetic drag events. Native Windows and EXE build not tested.
-
-test_batch_totals (__main__.Tests.test_batch_totals) ... ok
-test_cached_batch_sizes (__main__.Tests.test_cached_batch_sizes) ... ok
-test_lan_scan (__main__.Tests.test_lan_scan) ... ok
-test_listing (__main__.Tests.test_listing) ... ok
-test_real_ftp (__main__.Tests.test_real_ftp) ... ok
-test_resume_real_ftp (__main__.Tests.test_resume_real_ftp) ... ok
-test_server_side_move (__main__.Tests.test_server_side_move) ... ok
-test_traversal (__main__.Tests.test_traversal) ... ok
-
-----------------------------------------------------------------------
-Ran 8 tests in 2.623s
-
-OK
-
-test_drag_feedback_and_navigation (__main__.GUI.test_drag_feedback_and_navigation) ... ok
-test_explorer_drop_real_ftp (__main__.GUI.test_explorer_drop_real_ftp) ... ok
-test_fixed_scale_and_legacy_settings (__main__.GUI.test_fixed_scale_and_legacy_settings) ... ok
-test_hotkeys_partial_move_and_download (__main__.GUI.test_hotkeys_partial_move_and_download) ... ok
-test_idle_and_tab_reuse (__main__.GUI.test_idle_and_tab_reuse) ... ok
-test_idle_loss_reconnect_and_manual_disconnect (__main__.GUI.test_idle_loss_reconnect_and_manual_disconnect) ... ok
-test_incremental_list_sort_and_refresh (__main__.GUI.test_incremental_list_sort_and_refresh) ... ok
-test_internal_drag_feedback (__main__.GUI.test_internal_drag_feedback) ... ok
-test_lanward_brand_and_legacy_storage (__main__.GUI.test_lanward_brand_and_legacy_storage) ... ok
-test_local_copy_and_cut_keys (__main__.GUI.test_local_copy_and_cut_keys) ... ok
-test_mouse_history_both_panes (__main__.GUI.test_mouse_history_both_panes) ... ok
-test_native_explorer_message (__main__.GUI.test_native_explorer_message) ... skipped 'Native WM_DROPFILES requires Windows'
-test_nested_download_retry_without_recopy (__main__.GUI.test_nested_download_retry_without_recopy) ... ok
-test_pin_persist_and_drag (__main__.GUI.test_pin_persist_and_drag) ... ok
-test_queue_real_ftp (__main__.GUI.test_queue_real_ftp) ... ok
-test_transfer_loss_queue_recovers (__main__.GUI.test_transfer_loss_queue_recovers) ... ok
-
-----------------------------------------------------------------------
-Ran 16 tests in 14.819s
-
-OK (skipped=1)
+LANward v0.15.0 — Windows 11, Python 3.12, 150% scaling
+tests.py: 11 tests, OK
+gui_tests.py: 20 tests, OK (1 skipped: native Windows drag-and-drop)
+Built exe: not driven by automated tests; checked manually by the author.
