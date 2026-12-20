@@ -8,15 +8,17 @@ from discovery import scan, suggested_network
 from device_icons import make_icons
 from transfer_stats import Batch, plan_job, Work
 from remote_move import move_items
-from modern_ui import decorate, file_icons, TabStrip, dark_titlebar, apply_scale, set_fast_rendering, set_default_font
+from modern_ui import decorate, file_icons, Sidebar, dark_titlebars_everywhere, apply_scale, set_fast_rendering, set_default_font, GLYPH, has_glyphs, ACCENT, CARD, SUCCESS, DANGER, CONTROL_CARD
 from mouse_nav import MouseNavigation
 from external_drop import ExternalDrop, upload_groups
 from backend import FTP, SFTP, Entry, Cancelled, remote_join, remote_parent, local_entries, upload_tree, download_tree, safe_local_child
 
 DEVICE_ICONS={'Computer':'PC','PS1':'P1','PS2':'P2','PS3':'P3','PS4':'P4','PS5':'P5','PS Vita':'VI','PSP':'PS','Xbox':'XB','Xbox 360':'36','Switch':'SW','Wii':'WI','Wii U':'WU','3DS':'3D','DS':'DS','NAS':'HD','Steam Deck':'SD','Linux':'LX','Other':'FT'}
-BG='#10141c'; PANEL='#171e29'; FIELD='#222c3a'; LINE='#2d394a'; FG='#e7edf6'; MUTED='#91a0b4'; BLUE='#5c9df5'; GREEN='#68d3a0'; RED='#f08b91'
+from modern_ui import BG, PANEL, FIELD, LINE, FG, MUTED, FLYOUT
+BLUE=ACCENT; GREEN=SUCCESS; RED=DANGER
+GLYPH_RIGHT='▸'; GLYPH_DOWN='▾'
 APP_NAME='LANward'
-APP_VERSION='0.11.0'
+APP_VERSION='0.12.0'
 AUTHOR='by BakAI'
 UI_SCALE=85
 # Keep the legacy storage and credential namespaces for backwards compatibility.
@@ -53,21 +55,7 @@ def duration(seconds):
     return f'{h}h {m:02}m' if h else f'{m}m {n:02}s' if m else f'{n}s'
 
 def style(root):
-    s=ttk.Style(root); s.theme_use('clam'); root.configure(bg=BG)
-    font=('Segoe UI' if os.name=='nt' else 'DejaVu Sans',10)
-    set_default_font(root,font); root.option_add('*TCombobox*Listbox.background',FIELD); root.option_add('*TCombobox*Listbox.foreground',FG)
-    s.configure('.',background=BG,foreground=FG,font=font,bordercolor=LINE,lightcolor=LINE,darkcolor=LINE,fieldbackground=FIELD,insertcolor=FG)
-    s.configure('TFrame',background=BG); s.configure('Panel.TFrame',background=PANEL)
-    s.configure('TLabel',background=BG,foreground=FG); s.configure('Muted.TLabel',foreground=MUTED); s.configure('Header.TLabel',foreground=MUTED,font=(font[0],9,'bold'))
-    s.configure('TButton',background=FIELD,foreground=FG,padding=(10,6),relief='flat',borderwidth=0); s.map('TButton',background=[('active','#394457'),('disabled',PANEL)],foreground=[('disabled','#68717f')])
-    s.configure('Accent.TButton',background='#354d77',foreground='#e7efff'); s.map('Accent.TButton',background=[('active','#46669b')])
-    s.configure('TEntry',fieldbackground=FIELD,foreground=FG,padding=7); s.configure('TCombobox',fieldbackground=FIELD,foreground=FG,arrowcolor=FG,padding=5); s.map('TCombobox',fieldbackground=[('readonly',FIELD)],foreground=[('readonly',FG)],selectbackground=[('readonly',FIELD)],selectforeground=[('readonly',FG)])
-    s.configure('TCheckbutton',background=BG,foreground=FG); s.map('TCheckbutton',background=[('active',BG)])
-    s.configure('Treeview',background=PANEL,fieldbackground=PANEL,foreground=FG,rowheight=29,borderwidth=0); s.map('Treeview',background=[('selected','#354b70')],foreground=[('selected','#ffffff')]); s.configure('Treeview.Heading',background=FIELD,foreground=MUTED,relief='flat',padding=6); s.map('Treeview.Heading',background=[('active','#303949')])
-    s.configure('TNotebook',background=PANEL,borderwidth=0,tabmargins=(6,4,6,0)); s.configure('TNotebook.Tab',background=PANEL,foreground=MUTED,padding=(16,10),borderwidth=0,lightcolor=LINE,darkcolor=LINE,bordercolor=LINE); s.map('TNotebook.Tab',background=[('selected',FIELD),('active','#303949')],foreground=[('selected',FG)])
-    s.configure('Horizontal.TProgressbar',background=BLUE,troughcolor=FIELD,borderwidth=0); s.configure('TPanedwindow',background=LINE); s.configure('Vertical.TScrollbar',background=FIELD,troughcolor=PANEL,arrowcolor=MUTED,lightcolor=FIELD,darkcolor=FIELD,bordercolor=PANEL); s.map('Vertical.TScrollbar',background=[('active','#43516a'),('!active',FIELD)]); s.configure('Horizontal.TScrollbar',background=FIELD,troughcolor=PANEL,arrowcolor=MUTED)
-    decorate(root,s,font)
-    return s
+    s=ttk.Style(root); decorate(root,s); return s
 
 # Defaults of popular homebrew FTP servers. They are applied only to fields
 # the user has not changed, so a custom port is never overwritten.
@@ -162,50 +150,59 @@ class ProfileDialog(tk.Toplevel):
     def __init__(self,app,p,password):
         super().__init__(app.root);self.app=app;self.new=not any(x.profile.get('id')==p.get('id') for x in app.sessions);self.result=None;self.p=p.copy()
         self.title('Add device' if self.new else 'Connection settings');self.configure(bg=BG);self.resizable(False,False);self.transient(app.root)
-        frame=ttk.Frame(self,padding=(24,20,24,18));frame.pack(fill='both',expand=True);frame.columnconfigure(0,weight=1)
+        footer=ttk.Frame(self,padding=(28,10,28,20));footer.pack(side='bottom',fill='x');footer.columnconfigure(0,weight=1)
+        frame=ttk.Frame(self,padding=(28,22,28,8));frame.pack(side='top',fill='both',expand=True);frame.columnconfigure(0,weight=1)
         self.vars={k:tk.StringVar(value=str(p.get(k,''))) for k in ('name','device','protocol','host','port','username','encoding','timeout','local','remote')}
         self.vars['password']=tk.StringVar(value=password)
         for key in ('passive','remember','auto','reconnect','keepalive'):self.vars[key]=tk.BooleanVar(value=bool(p.get(key,False)))
         if self.vars['device'].get() not in DEVICE_ICONS:self.vars['device'].set('Other')
         if self.new and self.vars['name'].get() in ('New connection',p.get('host','')):self.vars['name'].set('')
         self.device=self.vars['device'].get();self.applied={k:str(v) for k,v in preset(self.device).items()}
-        ttk.Label(frame,text='Add a device' if self.new else 'Connection settings',style='Title.TLabel').grid(row=0,column=0,sticky='w')
-        ttk.Label(frame,text='Start the FTP app on your console or PC and keep it on the same Wi-Fi / network as this computer.',style='Subtitle.TLabel',wraplength=540,justify='left').grid(row=1,column=0,sticky='w',pady=(4,16))
-        ttk.Label(frame,text='Device',style='Section.TLabel').grid(row=2,column=0,sticky='w')
-        tiles=ttk.Frame(frame);tiles.grid(row=3,column=0,sticky='ew',pady=(6,16));self.tile_images={}
+        self.heading=ttk.Label(frame,text='Add a device' if self.new else 'Connection settings',style='Title.TLabel');self.heading.grid(row=0,column=0,sticky='w')
+        self.subtitle=ttk.Label(frame,text='Start the FTP app on your console or PC and keep it on the same Wi-Fi / network as this computer.',style='Subtitle.TLabel',wraplength=600,justify='left');self.subtitle.grid(row=1,column=0,sticky='w',pady=(4,18))
+        device_label=ttk.Label(frame,text='Device',style='Section.TLabel');device_label.grid(row=2,column=0,sticky='w')
+        tiles=ttk.Frame(frame);tiles.grid(row=3,column=0,sticky='ew',pady=(8,18));self.tile_images={}
         for i,name in enumerate(DEVICE_ICONS):
             self.tile_images[name]=app.icons[name].zoom(2)
-            ttk.Radiobutton(tiles,text=name,image=self.tile_images[name],compound='top',value=name,variable=self.vars['device'],style='Tile.Toolbutton',command=self.device_changed).grid(row=i//7,column=i%7,padx=2,pady=2,sticky='nsew')
+            ttk.Radiobutton(tiles,text=name,image=self.tile_images[name],compound='top',value=name,variable=self.vars['device'],style='PageTile.Toolbutton',command=self.device_changed).grid(row=i//7,column=i%7,padx=2,pady=2,sticky='nsew')
         for c in range(7):tiles.columnconfigure(c,weight=1,uniform='tile')
-        ttk.Label(frame,text='IP address',style='Section.TLabel').grid(row=4,column=0,sticky='w')
-        addr=ttk.Frame(frame);addr.grid(row=5,column=0,sticky='ew',pady=(6,0));addr.columnconfigure(0,weight=1)
-        self.host_entry=ttk.Entry(addr,textvariable=self.vars['host']);self.host_entry.grid(row=0,column=0,sticky='ew')
-        ttk.Label(addr,text='Port').grid(row=0,column=1,padx=(12,6));ttk.Entry(addr,textvariable=self.vars['port'],width=7).grid(row=0,column=2)
-        ttk.Button(addr,text='Find on network',command=self.find).grid(row=0,column=3,padx=(10,0))
-        self.hint=tk.StringVar();ttk.Label(frame,textvariable=self.hint,style='Hint.TLabel',wraplength=540,justify='left').grid(row=6,column=0,sticky='w',pady=(6,14))
-        ttk.Label(frame,text='Name (optional)',style='Section.TLabel').grid(row=7,column=0,sticky='w')
-        ttk.Entry(frame,textvariable=self.vars['name']).grid(row=8,column=0,sticky='ew',pady=(6,12))
-        self.login=ttk.Frame(frame);self.login.grid(row=9,column=0,sticky='ew',pady=(0,12));self.login.columnconfigure(1,weight=1);self.login.columnconfigure(3,weight=1)
-        ttk.Label(self.login,text='User',style='Section.TLabel').grid(row=0,column=0,sticky='w',padx=(0,8));ttk.Entry(self.login,textvariable=self.vars['username']).grid(row=0,column=1,sticky='ew')
-        ttk.Label(self.login,text='Password',style='Section.TLabel').grid(row=0,column=2,sticky='w',padx=(14,8));ttk.Entry(self.login,textvariable=self.vars['password'],show='•').grid(row=0,column=3,sticky='ew')
-        self.toggle_btn=ttk.Button(frame,text='▸  Advanced settings',style='Link.TButton',command=self.toggle_advanced);self.toggle_btn.grid(row=10,column=0,sticky='w')
-        adv=self.advanced=ttk.Frame(frame,padding=(0,8,0,0));adv.columnconfigure(1,weight=1);self.advanced_open=False
-        r=0
+        connection_label=ttk.Label(frame,text='Connection',style='Section.TLabel');connection_label.grid(row=4,column=0,sticky='w')
+        card=ttk.Frame(frame,style='Card.TFrame',padding=(18,14,16,14));card.grid(row=5,column=0,sticky='ew',pady=(8,0));card.columnconfigure(1,weight=1)
+        ttk.Label(card,text='IP address',style='CardText.TLabel').grid(row=0,column=0,sticky='w',padx=(0,16))
+        addr=ttk.Frame(card,style='Panel.TFrame');addr.grid(row=0,column=1,sticky='ew');addr.columnconfigure(0,weight=1)
+        self.host_entry=ttk.Entry(addr,textvariable=self.vars['host'],style='Card.TEntry');self.host_entry.grid(row=0,column=0,sticky='ew')
+        ttk.Label(addr,text='Port',style='CardText.TLabel').grid(row=0,column=1,padx=(12,6));ttk.Entry(addr,textvariable=self.vars['port'],width=6,style='Card.TEntry').grid(row=0,column=2)
+        ttk.Button(addr,text='Find on network',style='Card.TButton',command=self.find).grid(row=0,column=3,padx=(8,0))
+        self.hint=tk.StringVar();ttk.Label(card,textvariable=self.hint,style='CardDesc.TLabel',wraplength=520,justify='left').grid(row=1,column=1,sticky='w',pady=(6,12))
+        ttk.Label(card,text='Name',style='CardText.TLabel').grid(row=2,column=0,sticky='w',padx=(0,16))
+        name=ttk.Entry(card,textvariable=self.vars['name'],style='Card.TEntry');name.grid(row=2,column=1,sticky='ew')
+        ttk.Label(card,text='Optional. Shown in the list on the left.',style='CardDesc.TLabel').grid(row=3,column=1,sticky='w',pady=(4,0))
+        self.login=ttk.Frame(frame,style='Card.TFrame',padding=(18,14,16,14));self.login.grid(row=6,column=0,sticky='ew',pady=(3,0));self.login.columnconfigure(1,weight=1);self.login.columnconfigure(3,weight=1)
+        ttk.Label(self.login,text='User',style='CardText.TLabel').grid(row=0,column=0,sticky='w',padx=(0,16));ttk.Entry(self.login,textvariable=self.vars['username'],style='Card.TEntry').grid(row=0,column=1,sticky='ew')
+        ttk.Label(self.login,text='Password',style='CardText.TLabel').grid(row=0,column=2,sticky='w',padx=(16,10));ttk.Entry(self.login,textvariable=self.vars['password'],show='•',style='Card.TEntry').grid(row=0,column=3,sticky='ew')
+        self.toggle_btn=ttk.Button(frame,text='Advanced settings  '+GLYPH_RIGHT,style='Link.TButton',command=self.toggle_advanced);self.toggle_btn.grid(row=7,column=0,sticky='w',pady=(12,0))
+        self.main_page=(device_label,tiles,connection_label,card)
+        adv=self.advanced=ttk.Frame(frame,padding=(0,0,0,0));adv.columnconfigure(0,weight=1);self.advanced_open=False
+        fields=ttk.Frame(adv,style='Card.TFrame',padding=(18,12,16,12));fields.grid(row=0,column=0,sticky='ew');fields.columnconfigure(1,weight=1);r=0
         def row(label,widget,extra=None):
             nonlocal r
-            ttk.Label(adv,text=label).grid(row=r,column=0,sticky='w',padx=(0,14),pady=3);widget.grid(row=r,column=1,sticky='ew',pady=3)
+            ttk.Label(fields,text=label,style='CardText.TLabel').grid(row=r,column=0,sticky='w',padx=(0,16),pady=3);widget.grid(row=r,column=1,sticky='ew',pady=3)
             if extra:extra.grid(row=r,column=2,padx=(6,0))
             r+=1
-        proto=ttk.Combobox(adv,textvariable=self.vars['protocol'],values=['FTP','FTPS','SFTP'],state='readonly');proto.bind('<<ComboboxSelected>>',self.proto);row('Protocol',proto)
-        row('Folder on this PC',ttk.Entry(adv,textvariable=self.vars['local']),ttk.Button(adv,text='…',width=3,style='Nav.TButton',command=self.browse_local))
-        row('Start folder on device',ttk.Entry(adv,textvariable=self.vars['remote']))
-        row('Text encoding (FTP)',ttk.Combobox(adv,textvariable=self.vars['encoding'],values=['utf-8','latin-1','cp1251','cp437']))
-        row('Timeout, seconds',ttk.Entry(adv,textvariable=self.vars['timeout'],width=8))
-        for key,label in [('passive','Passive FTP mode (recommended)'),('remember','Remember password in the system keyring'),('auto','Connect automatically when LANward starts'),('reconnect','Reconnect automatically after network loss'),('keepalive','Keep the connection alive (check every 45 seconds)')]:
-            ttk.Checkbutton(adv,text=label,variable=self.vars[key]).grid(row=r,column=0,columnspan=3,sticky='w',pady=2);r+=1
-        self.error=tk.StringVar();ttk.Label(frame,textvariable=self.error,style='Error.TLabel',wraplength=540,justify='left').grid(row=12,column=0,sticky='w',pady=(10,0))
-        buttons=ttk.Frame(frame);buttons.grid(row=13,column=0,sticky='e',pady=(10,0))
-        ttk.Button(buttons,text='Cancel',command=self.destroy).pack(side='left',padx=(0,6));ttk.Button(buttons,text='Save and connect' if self.new else 'Save',style='Accent.TButton',command=self.submit).pack(side='left')
+        proto=ttk.Combobox(fields,textvariable=self.vars['protocol'],values=['FTP','FTPS','SFTP'],state='readonly',style='Card.TCombobox');proto.bind('<<ComboboxSelected>>',self.proto);row('Protocol',proto)
+        row('Folder on this PC',ttk.Entry(fields,textvariable=self.vars['local'],style='Card.TEntry'),ttk.Button(fields,text='Browse',style='Card.TButton',command=self.browse_local))
+        row('Start folder on device',ttk.Entry(fields,textvariable=self.vars['remote'],style='Card.TEntry'))
+        row('Text encoding (FTP)',ttk.Combobox(fields,textvariable=self.vars['encoding'],values=['utf-8','latin-1','cp1251','cp437'],style='Card.TCombobox'))
+        row('Timeout, seconds',ttk.Entry(fields,textvariable=self.vars['timeout'],width=8,style='Card.TEntry'))
+        for i,(key,label,desc) in enumerate([('passive','Passive FTP mode','Recommended. Turn off only if listing folders hangs.'),('remember','Remember password','Stored in the Windows credential manager.'),
+                                             ('auto','Connect on start','Connect to this device when LANward opens.'),('reconnect','Reconnect automatically','Try again after the network drops.'),
+                                             ('keepalive','Keep the connection alive','Send a small check every 45 seconds.')],1):
+            c=ttk.Frame(adv,style='Card.TFrame',padding=(18,8,14,8));c.grid(row=i,column=0,sticky='ew',pady=(3,0));c.columnconfigure(0,weight=1)
+            ttk.Label(c,text=label,style='CardText.TLabel').grid(row=0,column=0,sticky='w');ttk.Label(c,text=desc,style='CardDesc.TLabel').grid(row=1,column=0,sticky='w')
+            ttk.Checkbutton(c,variable=self.vars[key],style='Card.TCheckbutton').grid(row=0,column=1,rowspan=2,sticky='e')
+        self.error=tk.StringVar();ttk.Label(footer,textvariable=self.error,style='Error.TLabel',wraplength=560,justify='left').grid(row=0,column=0,sticky='w')
+        buttons=ttk.Frame(footer);buttons.grid(row=1,column=0,sticky='ew',pady=(8,0));buttons.columnconfigure((0,1),weight=1,uniform='b')
+        ttk.Button(buttons,text='Save and connect' if self.new else 'Save',style='Accent.TButton',command=self.submit).grid(row=0,column=0,sticky='ew',padx=(0,4));ttk.Button(buttons,text='Cancel',command=self.destroy).grid(row=0,column=1,sticky='ew',padx=(4,0))
         for var in (self.vars['username'],self.vars['password']):var.trace_add('write',lambda *a:self.update_login())
         self.bind('<Escape>',lambda e:self.destroy());self.bind('<Return>',lambda e:self.submit());self.protocol('WM_DELETE_WINDOW',self.destroy)
         self.update_hint();self.update_login()
@@ -217,8 +214,16 @@ class ProfileDialog(tk.Toplevel):
         else:self.login.grid_remove()
     def toggle_advanced(self):
         self.advanced_open=not self.advanced_open
-        if self.advanced_open:self.advanced.grid(row=11,column=0,sticky='ew');self.toggle_btn.configure(text='▾  Advanced settings')
-        else:self.advanced.grid_remove();self.toggle_btn.configure(text='▸  Advanced settings')
+        # A drill-in page, like Windows Settings: the device page steps aside while advanced settings are open.
+        if self.advanced_open:
+            for w in self.main_page:w.grid_remove()
+            self.advanced.grid(row=8,column=0,sticky='ew');self.login.grid_configure(row=3,pady=(0,3));self.toggle_btn.grid_configure(row=2,pady=(0,10));self.toggle_btn.configure(text='‹  Back to device')
+            self.heading.configure(text='Advanced settings');self.subtitle.configure(text='Most devices work without changing anything here.')
+        else:
+            self.advanced.grid_remove()
+            for w in self.main_page:w.grid()
+            self.login.grid_configure(row=6,pady=(3,0));self.toggle_btn.grid_configure(row=7,pady=(12,0));self.toggle_btn.configure(text='Advanced settings  '+GLYPH_RIGHT)
+            self.heading.configure(text='Add a device' if self.new else 'Connection settings');self.subtitle.configure(text='Start the FTP app on your console or PC and keep it on the same Wi-Fi / network as this computer.')
         self.update_login()
     def update_hint(self):
         self.hint.set(DEVICE_PRESETS.get(self.vars['device'].get(),{}).get('hint','')+'  The IP address looks like 192.168.1.50; most FTP apps show it on screen.')
@@ -281,16 +286,16 @@ class ProfileDialog(tk.Toplevel):
 
 class FilePane(ttk.Frame):
     def __init__(self,parent,session,remote):
-        super().__init__(parent,padding=8,style='Card.TFrame'); self.session=session; self.remote=remote; self.entries={}; self.history=[]; self.index=-1; self.path=tk.StringVar(value=''); self.current=''
-        top=ttk.Frame(self,style='Panel.TFrame'); top.pack(fill='x',pady=(0,6)); self.title_label=ttk.Label(top,image=session.app.file_icons['remote' if remote else 'local'],compound='left',padding=(0,3),style='CardTitle.TLabel');self.title_label.pack(side='left');self.set_title(); ttk.Button(top,text='＋ New folder',command=lambda:session.mkdir(remote)).pack(side='right')
+        super().__init__(parent,padding=(14,12,10,10),style='Card.TFrame'); self.session=session; self.remote=remote; self.entries={}; self.history=[]; self.index=-1; self.path=tk.StringVar(value=''); self.current=''
+        top=ttk.Frame(self,style='Panel.TFrame'); top.pack(fill='x',pady=(0,8)); ttk.Label(top,text=GLYPH['device' if remote else 'pc'],style='CardIcon.TLabel').pack(side='left',padx=(0,10)); self.title_label=ttk.Label(top,padding=(0,3),style='CardTitle.TLabel');self.title_label.pack(side='left');self.set_title(); ttk.Button(top,text='New folder',style='Card.TButton',command=lambda:session.mkdir(remote)).pack(side='right')
         nav=ttk.Frame(self,style='Panel.TFrame'); nav.pack(fill='x',pady=(0,6))
         self.nav_buttons=[]
-        for text,fn in [('‹',lambda:self.travel(-1)),('›',lambda:self.travel(1)),('↑',self.up),('↻',lambda:self.go(self.current,False))]:
-            btn=ttk.Button(nav,text=text,width=2,style='Nav.TButton',command=fn);btn.pack(side='left',padx=(0,3));self.nav_buttons.append(btn)
+        for glyph,fn in [('back',lambda:self.travel(-1)),('forward',lambda:self.travel(1)),('up',self.up),('refresh',lambda:self.go(self.current,False))]:
+            btn=ttk.Button(nav,text=GLYPH[glyph],width=2,style='Nav.TButton',command=fn);btn.pack(side='left',padx=(0,2));self.nav_buttons.append(btn)
         for btn in self.nav_buttons:btn.state(['disabled'])
-        addr=ttk.Entry(nav,textvariable=self.path); self.address_entry=addr;addr.pack(side='left',fill='x',expand=True); addr.bind('<Return>',lambda e:(self.go(self.path.get()),self.focus_list(),'break')[-1])
-        if not remote: ttk.Button(nav,text='…',width=2,style='Nav.TButton',command=self.browse).pack(side='left',padx=(3,0))
-        body=ttk.Frame(self,style='Panel.TFrame'); body.pack(fill='both',expand=True); self.tree=ttk.Treeview(body,columns=('size','modified'),show='tree headings',selectmode='extended'); self.tree.heading('#0',text='Name'); self.tree.heading('size',text='Size'); self.tree.heading('modified',text='Modified'); self.tree.column('#0',width=240,minwidth=100); self.tree.column('size',width=90,anchor='e',stretch=False); self.tree.column('modified',width=135,stretch=False); scroll=ttk.Scrollbar(body,orient='vertical',command=self.tree.yview); self.tree.configure(yscrollcommand=scroll.set); self.tree.pack(side='left',fill='both',expand=True); scroll.pack(side='right',fill='y'); self.tree.tag_configure('even',background='#151c27'); self.tree.tag_configure('odd',background='#18212d'); self.tree.tag_configure('link',foreground=MUTED)
+        addr=ttk.Entry(nav,textvariable=self.path,style='Card.TEntry'); self.address_entry=addr;addr.pack(side='left',fill='x',expand=True,padx=(6,0)); addr.bind('<Return>',lambda e:(self.go(self.path.get()),self.focus_list(),'break')[-1])
+        if not remote: ttk.Button(nav,text=GLYPH['folder'],width=2,style='Nav.TButton',command=self.browse).pack(side='left',padx=(2,0))
+        body=ttk.Frame(self,style='Panel.TFrame'); body.pack(fill='both',expand=True,pady=(4,0)); self.tree=ttk.Treeview(body,columns=('size','modified'),show='tree headings',selectmode='extended'); self.tree.heading('#0',text='Name'); self.tree.heading('size',text='Size'); self.tree.heading('modified',text='Modified'); self.tree.column('#0',width=240,minwidth=100); self.tree.column('size',width=90,anchor='e',stretch=False); self.tree.column('modified',width=135,stretch=False); scroll=ttk.Scrollbar(body,orient='vertical',command=self.tree.yview); self.tree.configure(yscrollcommand=scroll.set); self.tree.pack(side='left',fill='both',expand=True); scroll.pack(side='right',fill='y'); self.tree.tag_configure('even',background=CARD); self.tree.tag_configure('odd',background=CARD); self.tree.tag_configure('link',foreground=MUTED)
         for col in ('#0','size','modified'):self.tree.heading(col,command=lambda c=col:self.sort(c))
         self.sort_col='#0';self.sort_reverse=False;self._row_tags={}
         self.tree.bind('<Double-1>',self.open); self.tree.bind('<Button-3>',self.context); self.tree.bind('<ButtonPress-1>',self.drag_start,add='+'); self.tree.bind('<B1-Motion>',self.drag_motion,add='+'); self.tree.bind('<ButtonRelease-1>',self.drag_end,add='+')
@@ -299,19 +304,20 @@ class FilePane(ttk.Frame):
             self.tree.bind('<'+key+'>',lambda e,fn=fn:self.shortcut(fn))
         self.tree.bind('<KeyPress>',self.control_key,add='+')
         self.tree.bind('<Control-a>',self.control_key);self.tree.bind('<Control-c>',self.control_key);self.tree.bind('<Control-x>',self.control_key);self.tree.bind('<Control-v>',self.control_key)
-        self.count=tk.StringVar(value='0 items'); self.count_label=ttk.Label(self,textvariable=self.count,style='CardMuted.TLabel');self.count_label.pack(anchor='w',pady=(4,0))
+        self.count=tk.StringVar(value='0 items'); self.count_label=ttk.Label(self,textvariable=self.count,style='CardMuted.TLabel');self.count_label.pack(anchor='w',pady=(6,0))
         self._drop_key=None;self._drop_row=None
         self.drop_edges=[tk.Frame(self,bg=BLUE,bd=0,highlightthickness=0,takefocus=0) for _ in range(4)]
-        self.tree.tag_configure('drop_target',background='#294c73',foreground='#cbe4ff')
+        self.tree.tag_configure('drop_target',background='#1d4a60',foreground='#ffffff')
         self.tree.bind('<<TreeviewSelect>>',self.update_selection,add='+')
         self.tree.bind('<Escape>',self.cancel_drag,add='+')
         self.bind('<Unmap>',lambda e:self.clear_drop() if e.widget is self else None,add='+')
         # Friendly overlay for "not connected" and "empty folder" states.
         self.placeholder=ttk.Frame(body,style='Empty.TFrame',padding=24);self._placeholder_sig=None
+        self.placeholder_icon=ttk.Label(self.placeholder,style='EmptyIcon.TLabel');self.placeholder_icon.pack(pady=(0,10))
         self.placeholder_title=ttk.Label(self.placeholder,style='EmptyTitle.TLabel',anchor='center',justify='center');self.placeholder_title.pack()
         self.placeholder_text=ttk.Label(self.placeholder,style='EmptyText.TLabel',anchor='center',justify='center',wraplength=360);self.placeholder_text.pack(pady=(6,0))
-        self.placeholder_button=ttk.Button(self.placeholder,style='Accent.TButton')
-        for w in (self.placeholder,self.placeholder_title,self.placeholder_text):w.bind('<Button-3>',self.context)
+        self.placeholder_button=ttk.Button(self.placeholder,style='CardAccent.TButton')
+        for w in (self.placeholder,self.placeholder_icon,self.placeholder_title,self.placeholder_text):w.bind('<Button-3>',self.context)
     def set_title(self):
         self.title_label.configure(text=(self.session.profile['name'] or 'Device') if self.remote else 'This PC')
     def set_placeholder(self,title=None,text='',button=None,command=None,full=False):
@@ -321,6 +327,7 @@ class FilePane(ttk.Frame):
         sig=(title,text,button,command,full)
         if sig==self._placeholder_sig:return
         self._placeholder_sig=sig;self.placeholder_title.configure(text=title);self.placeholder_text.configure(text=text)
+        icon={'Not connected':'connect','Connecting…':'sync','Could not connect':'error','Device is not set up':'settings'}.get(title,'folder');self.placeholder_icon.configure(text=GLYPH[icon])
         if button:self.placeholder_button.configure(text=button,command=command);self.placeholder_button.pack(pady=(14,0))
         else:self.placeholder_button.pack_forget()
         if full:self.placeholder.place(in_=self.tree,x=0,y=0,relwidth=1,relheight=1)
@@ -412,7 +419,7 @@ class FilePane(ttk.Frame):
         self.tree.focus_set();self.session.active_pane=self
         item=self.tree.identify_row(event.y)
         if item and item not in self.tree.selection(): self.tree.selection_set(item)
-        m=tk.Menu(self,tearoff=0,bg=FIELD,fg=FG,activebackground='#354b70',activeforeground=FG); m.add_command(label='Download to this PC' if self.remote else 'Send to device',command=lambda:self.session.transfer(self.remote)); m.add_separator()
+        m=tk.Menu(self,tearoff=0); m.add_command(label='Download to this PC' if self.remote else 'Send to device',command=lambda:self.session.transfer(self.remote)); m.add_separator()
         m.add_command(label='Cut (Ctrl+X)',command=lambda:self.session.clip(self,True));m.add_command(label='Copy (Ctrl+C)',command=lambda:self.session.clip(self,False));m.add_command(label='Paste (Ctrl+V)',command=lambda:self.session.paste(self),state='normal' if self.session.clipboard else 'disabled');m.add_command(label='Select all (Ctrl+A)',command=lambda:self.tree.selection_set(self.tree.get_children()))
         if self.remote:m.add_command(label='Move to folder…',command=self.session.choose_remote_move)
         m.add_separator()
@@ -520,31 +527,35 @@ class Session(ttk.Frame):
     def __init__(self,app,p,password=''):
         super().__init__(app.notebook); self.app=app; self.profile=p; self.password=password; self.adapter=None; self.connected=False; self.busy=False; self.cancel=threading.Event(); self.closed=False; self.pending=deque(); self.failed=[]; self.current_job=None; self.retry_after=None; self.retry_count=0; self.want_connection=False; self.disconnect_requested=False; self.last_activity=time.monotonic(); self.queue_paused=False; self.status=tk.StringVar(value='Disconnected'); self.progress=tk.DoubleVar(value=0); self.detail=tk.StringVar(value='No transfers yet'); self.url=tk.StringVar(); self.remote_clipboard=None; self.clipboard=None;self.active_pane=None;self.operation=None;self.last_errors=[]; self.batch=Batch();self.plan_requests=queue.SimpleQueue();self._stats_dirty=False;self._last_stats_render=0.;self.update_url()
         self.connect_error=None;self.details_open=False;self.rate=tk.StringVar(value='')
-        header=ttk.Frame(self,padding=(12,8,10,4)); header.pack(fill='x'); self.connection_dot=ttk.Label(header,text='●',style='Offline.TLabel');self.connection_dot.pack(side='left',padx=(0,8));ttk.Label(header,textvariable=self.url,style='Address.TLabel').pack(side='left');ttk.Label(header,textvariable=self.status,style='Status.TLabel').pack(side='left',padx=(14,0))
-        self.connect_btn=ttk.Button(header,text='Connect',style='Accent.TButton',command=self.toggle); self.connect_btn.pack(side='right',padx=(6,0)); ttk.Button(header,text='⚙  Settings',command=lambda:app.edit(self)).pack(side='right');self.protocol_label=ttk.Label(header,style='Status.TLabel');self.protocol_label.pack(side='right',padx=(0,12))
+        self.page_title=tk.StringVar();header=ttk.Frame(self,padding=(28,18,24,10)); header.pack(fill='x'); header.columnconfigure(0,weight=1)
+        ttk.Label(header,textvariable=self.page_title,style='Title.TLabel').grid(row=0,column=0,sticky='w')
+        line=ttk.Frame(header);line.grid(row=1,column=0,sticky='w',pady=(2,0));self.connection_dot=ttk.Label(line,text='●',style='Offline.TLabel');self.connection_dot.pack(side='left',padx=(0,6));ttk.Label(line,textvariable=self.status,style='Status.TLabel').pack(side='left');ttk.Label(line,text='  ·  ',style='Muted.TLabel').pack(side='left');ttk.Label(line,textvariable=self.url,style='Muted.TLabel').pack(side='left');self.protocol_label=ttk.Label(line,style='Muted.TLabel');self.protocol_label.pack(side='left',padx=(8,0))
+        buttons=ttk.Frame(header);buttons.grid(row=0,column=1,rowspan=2,sticky='e');ttk.Button(buttons,text='Settings',command=lambda:app.edit(self)).pack(side='left',padx=(0,8));self.connect_btn=ttk.Button(buttons,text='Connect',style='Accent.TButton',width=12,command=self.toggle);self.connect_btn.pack(side='left')
         panes=ttk.Panedwindow(self,orient='horizontal'); self.local=FilePane(panes,self,False); self.remote=FilePane(panes,self,True); panes.add(self.local,weight=1); panes.add(self.remote,weight=1)
-        actions=ttk.Frame(self,padding=(8,2,8,4)); ttk.Button(actions,text='Send to device  →',style='Accent.TButton',command=lambda:self.transfer(False)).pack(side='left'); ttk.Button(actions,text='←  Download to PC',command=lambda:self.transfer(True)).pack(side='left',padx=6); ttk.Label(actions,text='or drag files between the panels',style='Muted.TLabel').pack(side='left',padx=8)
-        self.cancel_btn=ttk.Button(actions,text='Stop',command=self.stop);self.cancel_btn.pack(side='right');self.queue_btn=ttk.Button(actions,text='Queue',command=self.queue_dialog);self.queue_btn.pack(side='right',padx=4)
+        actions=ttk.Frame(self,padding=(24,4,24,6)); ttk.Button(actions,text='Send to device  →',style='Accent.TButton',command=lambda:self.transfer(False)).pack(side='left'); ttk.Button(actions,text='←  Download to PC',command=lambda:self.transfer(True)).pack(side='left',padx=8); ttk.Label(actions,text='or drag files between the panels',style='Muted.TLabel').pack(side='left',padx=8)
+        self.cancel_btn=ttk.Button(actions,text='Stop',command=self.stop);self.cancel_btn.pack(side='right');self.queue_btn=ttk.Button(actions,text='Queue',command=self.queue_dialog);self.queue_btn.pack(side='right',padx=8)
         # Compact transfer card. The detailed metrics stay one click away.
-        footer=ttk.Frame(self,padding=(12,8,12,10),style='Card.TFrame'); self.queue_label=tk.StringVar(value='');self.overall=tk.DoubleVar(value=0);self.overall_text=tk.StringVar(value='');self.metrics={k:tk.StringVar(value='—') for k in ('Files','Completed','Remaining','Transferred','Avg. speed','ETA')}
+        footer=ttk.Frame(self,padding=(18,14,14,14),style='Card.TFrame'); self.queue_label=tk.StringVar(value='');self.overall=tk.DoubleVar(value=0);self.overall_text=tk.StringVar(value='');self.metrics={k:tk.StringVar(value='—') for k in ('Files','Completed','Remaining','Transferred','Avg. speed','ETA')}
         footer.columnconfigure(0,weight=1)
-        ttk.Label(footer,textvariable=self.detail,style='CardText.TLabel').grid(row=0,column=0,sticky='w');ttk.Label(footer,textvariable=self.rate,style='CardStrong.TLabel').grid(row=0,column=1,sticky='e',padx=(12,0))
+        ttk.Label(footer,textvariable=self.detail,style='CardStrong.TLabel').grid(row=0,column=0,sticky='w');ttk.Label(footer,textvariable=self.rate,style='CardText.TLabel').grid(row=0,column=1,sticky='e',padx=(12,0))
         self.details_btn=ttk.Button(footer,text='Details ▸',style='CardLink.TButton',command=self.toggle_details);self.details_btn.grid(row=0,column=2,sticky='e',padx=(10,0))
-        ttk.Progressbar(footer,variable=self.overall,maximum=100,style='Overall.Horizontal.TProgressbar').grid(row=1,column=0,columnspan=3,sticky='ew',pady=(6,4))
+        ttk.Progressbar(footer,variable=self.overall,maximum=100,style='Overall.Horizontal.TProgressbar').grid(row=1,column=0,columnspan=3,sticky='ew',pady=(10,8))
         ttk.Label(footer,textvariable=self.overall_text,style='CardMuted.TLabel').grid(row=2,column=0,sticky='w');ttk.Label(footer,textvariable=self.queue_label,style='CardMuted.TLabel').grid(row=2,column=1,columnspan=2,sticky='e')
         details=self.details=ttk.Frame(footer,style='Panel.TFrame');details.columnconfigure(tuple(range(6)),weight=1,uniform='metric')
         ttk.Label(details,text='Current file',style='CardMuted.TLabel').grid(row=0,column=0,columnspan=6,sticky='w',pady=(10,2));ttk.Progressbar(details,variable=self.progress,maximum=100,style='File.Horizontal.TProgressbar').grid(row=1,column=0,columnspan=6,sticky='ew',pady=(0,8))
         for i,(key,var) in enumerate(self.metrics.items()):
             cell=ttk.Frame(details,style='Panel.TFrame');cell.grid(row=2,column=i,sticky='nsew',padx=(0,8));ttk.Label(cell,text=key,style='CardMuted.TLabel').pack(anchor='w');ttk.Label(cell,textvariable=var,style='Metric.TLabel').pack(anchor='w',pady=(2,0))
-        footer.pack(side='bottom',fill='x',padx=8,pady=(2,8));actions.pack(side='bottom',fill='x');panes.pack(fill='both',expand=True,padx=8,pady=(2,4));self.update_url()
+        footer.pack(side='bottom',fill='x',padx=24,pady=(2,20));actions.pack(side='bottom',fill='x');panes.pack(fill='both',expand=True,padx=24,pady=(4,4));self.update_url()
         self.local.go(p['local'] if p['local'] and Path(p['local']).is_dir() else str(Path.home())); self.remote.path.set(p['remote'] or '/');self.update_controls()
     def drop_ready(self,target):
         return bool(self.connected and self.remote.current and target.current and self.operation!='Reading remote folder…' and not self.closed and not self.disconnect_requested)
     def clear_drop_hints(self):
         self.local.clear_drop();self.remote.clear_drop()
     def update_url(self):
-        p=self.profile; self.url.set(f"{p['name']}  ·  {p['host']}:{p['port']}" if p['host'] else f"{p['name']}  ·  not set up")
-        if hasattr(self,'protocol_label'):self.protocol_label.configure(text=p['protocol']+(' · passive' if p['protocol']!='SFTP' and p['passive'] else ' · active' if p['protocol']!='SFTP' else ''))
+        p=self.profile
+        if hasattr(self,'page_title'):self.page_title.set(p['name'])
+        self.url.set(f"{p['host']}:{p['port']}" if p['host'] else 'not set up')
+        if hasattr(self,'protocol_label'):self.protocol_label.configure(text=p['protocol'])
         if hasattr(self,'remote'):self.remote.set_title()
     def toggle_details(self):
         self.details_open=not self.details_open
@@ -922,9 +933,10 @@ class Session(ttk.Frame):
 
 class App:
     def __init__(self,root):
-        self.root=root;root.report_callback_exception=lambda typ,value,tb:logger.error('Tk callback failed',exc_info=(typ,value,tb)); self.events=queue.Queue(); self.sessions=[]; self.loading=True; root.title(f'{APP_NAME} {APP_VERSION}'); root.geometry('1200x780'); root.minsize(840,500); data=load(); style(root); set_fast_rendering(root,True);apply_scale(root,UI_SCALE); self.icons=make_icons(root);self.file_icons=file_icons(root);root.iconphoto(True,self.file_icons['brand_large'],self.file_icons['brand']);dark_titlebar(root)
-        top=ttk.Frame(root,padding=(10,7),style='Panel.TFrame'); top.pack(fill='x'); tk.Label(top,text=' '+APP_NAME,image=self.file_icons['brand'],compound='left',bg=PANEL,fg=FG,font=('Segoe UI' if os.name=='nt' else 'DejaVu Sans',14,'bold')).pack(side='left'); tk.Label(top,text='  '+AUTHOR,bg=PANEL,fg=MUTED).pack(side='left'); ttk.Button(top,text='＋  Add device',style='Accent.TButton',command=self.new).pack(side='right'); ttk.Button(top,text='Find devices',command=self.discover).pack(side='right',padx=6); self.menu_btn=ttk.Button(top,text='☰',width=3,command=self.app_menu);self.menu_btn.pack(side='right')
-        self.tabs=TabStrip(root,self);self.tabs.pack(fill='x',padx=8,pady=(4,0));self.notebook=ttk.Notebook(root,style='Browser.TNotebook');self.notebook.pack(fill='both',expand=True,padx=5,pady=(0,5));self.notebook.bind('<<NotebookTabChanged>>',self.on_tab_changed)
+        self.root=root;root.report_callback_exception=lambda typ,value,tb:logger.error('Tk callback failed',exc_info=(typ,value,tb)); self.events=queue.Queue(); self.sessions=[]; self.loading=True; root.title(f'{APP_NAME} {APP_VERSION}'); root.geometry('1200x780'); root.minsize(840,500); data=load(); style(root); set_fast_rendering(root,True);apply_scale(root,UI_SCALE); self.icons=make_icons(root);self.file_icons=file_icons(root);root.iconphoto(True,self.file_icons['brand_large'],self.file_icons['brand']);dark_titlebars_everywhere(root)
+        self.author=AUTHOR;shell=ttk.Frame(root);shell.pack(fill='both',expand=True)
+        self.tabs=Sidebar(shell,self);self.tabs.pack(side='left',fill='y');self.menu_btn=self.tabs.more_item
+        self.notebook=ttk.Notebook(shell,style='Browser.TNotebook');self.notebook.pack(side='left',fill='both',expand=True);self.notebook.bind('<<NotebookTabChanged>>',self.on_tab_changed)
         self.closed_profiles=data.get('closed',[]); self.empty=self.build_empty()
         for p in data.get('profiles',[]):
             try:
@@ -949,24 +961,26 @@ class App:
         for s in self.sessions:
             if s.profile.get('auto'):self.root.after(150,lambda s=s:s.toggle())
     def build_empty(self):
-        e=ttk.Frame(self.notebook,padding=40);box=ttk.Frame(e);box.place(relx=.5,rely=.42,anchor='center')
-        ttk.Label(box,text='Copy files to your console or PC',style='Title.TLabel').pack(anchor='w')
-        ttk.Label(box,text='No cables and no FTP knowledge needed. Three steps:',style='Subtitle.TLabel').pack(anchor='w',pady=(6,22))
-        for n,text in enumerate(('Start the FTP app on the device (webMAN on PS3, GoldHEN FTP on PS4, VitaShell on PS Vita, ftpd on Switch / 3DS…).',
-                                 'Make sure the device and this computer are on the same Wi-Fi or router.',
-                                 'Add the device, then drag files from the left panel into its panel.'),1):
-            row=ttk.Frame(box);row.pack(anchor='w',pady=6);ttk.Label(row,text=str(n),style='Step.TLabel',width=2).pack(side='left',anchor='n');ttk.Label(row,text=text,style='StepText.TLabel',wraplength=560,justify='left').pack(side='left',padx=(6,0))
-        buttons=ttk.Frame(box);buttons.pack(anchor='w',pady=(26,0))
-        ttk.Button(buttons,text='＋  Add device',style='Accent.TButton',command=self.new).pack(side='left');ttk.Button(buttons,text='Find devices automatically',command=self.discover).pack(side='left',padx=8)
+        e=ttk.Frame(self.notebook,padding=(28,18,28,24));box=ttk.Frame(e);box.pack(fill='x',anchor='n')
+        ttk.Label(box,text='Welcome to LANward',style='Title.TLabel').pack(anchor='w')
+        ttk.Label(box,text='Copy files to your console or PC over Wi-Fi. No cables and no FTP knowledge needed.',style='Subtitle.TLabel').pack(anchor='w',pady=(4,20))
+        for n,(title,text) in enumerate((('Start the FTP app on the device','webMAN on PS3, GoldHEN FTP on PS4, VitaShell on PS Vita, ftpd on Switch / 3DS…'),
+                                         ('Use the same network','The device and this computer must be on the same Wi-Fi or router.'),
+                                         ('Add the device','Then drag files from This PC into the device panel.')),1):
+            card=ttk.Frame(box,style='Card.TFrame',padding=(18,12,18,12));card.pack(fill='x',pady=(0,3))
+            ttk.Label(card,text=str(n),style='Step.TLabel',width=2).pack(side='left',padx=(0,12))
+            t=ttk.Frame(card,style='Panel.TFrame');t.pack(side='left',fill='x',expand=True);ttk.Label(t,text=title,style='CardText.TLabel').pack(anchor='w');ttk.Label(t,text=text,style='CardDesc.TLabel').pack(anchor='w')
+        buttons=ttk.Frame(box);buttons.pack(anchor='w',pady=(20,0))
+        ttk.Button(buttons,text='Add device',style='Accent.TButton',command=self.new).pack(side='left');ttk.Button(buttons,text='Find devices automatically',command=self.discover).pack(side='left',padx=8)
         return e
     def app_menu(self):
-        m=tk.Menu(self.root,tearoff=0,bg=FIELD,fg=FG,activebackground='#354b70',activeforeground=FG)
+        m=tk.Menu(self.root,tearoff=0)
         m.add_command(label='Add device…  (Ctrl+T)',command=self.new);m.add_command(label='Find devices on the network…',command=self.discover)
         m.add_command(label='Restore closed tab  (Ctrl+Shift+T)',command=self.restore,state='normal' if self.closed_profiles else 'disabled');m.add_separator()
         m.add_command(label='Keyboard shortcuts',command=self.shortcuts_help)
         if os.name=='nt':m.add_command(label='Open log folder',command=lambda:os.startfile(str(CONFIG)))
         m.add_command(label=f'About {APP_NAME}',command=lambda:messagebox.showinfo(f'About {APP_NAME}',f'{APP_NAME} {APP_VERSION} {AUTHOR}\n\nCopy files between this computer and consoles, PCs or NAS on your local network (FTP, FTPS, SFTP).\n\nSettings: {CONFIG}',parent=self.root))
-        b=self.menu_btn;m.tk_popup(b.winfo_rootx(),b.winfo_rooty()+b.winfo_height())
+        b=self.menu_btn;m.update_idletasks();m.tk_popup(b.winfo_rootx()+b.winfo_width()-8,b.winfo_rooty()+b.winfo_height()-m.winfo_reqheight())
     def shortcuts_help(self):
         messagebox.showinfo('Keyboard shortcuts','\n'.join(('Enter / double-click — open folder, or send / download a file','Ctrl+C, Ctrl+X, Ctrl+V — copy, cut, paste','Ctrl+A — select all','F2 — rename','Delete — delete','F5 — refresh','Backspace — parent folder','Alt+Left / Alt+Right, mouse side buttons — back / forward','Ctrl+Shift+N — new folder','Ctrl+L — edit the address','Ctrl+T — add device','Ctrl+W — close tab','Ctrl+Shift+T — restore closed tab')),parent=self.root)
     def on_tab_changed(self,event=None):
@@ -1004,16 +1018,17 @@ class App:
         """Scan the local network for FTP/SFTP greetings. With on_pick, return the
         chosen server to a settings dialog instead of creating a connection."""
         owner=parent or self.root
-        d=tk.Toplevel(owner);d.title('Find devices on your network');d.geometry('720x440');d.configure(bg=BG);d.transient(owner);f=ttk.Frame(d,padding=(18,14));f.pack(fill='both',expand=True)
-        ttk.Label(f,text='Devices with a running FTP / SFTP server',style='Title.TLabel').pack(anchor='w')
+        d=tk.Toplevel(owner);d.title('Find devices on your network');d.geometry('760x500');d.configure(bg=BG);d.transient(owner);f=ttk.Frame(d,padding=(28,22,28,22));f.pack(fill='both',expand=True)
+        ttk.Label(f,text='Find devices',style='Title.TLabel').pack(anchor='w')
         ttk.Label(f,text='Start the FTP app on your console first. Only your own local network is scanned and nothing is logged into.',style='Subtitle.TLabel',wraplength=660,justify='left').pack(anchor='w',pady=(4,8))
         net=tk.StringVar(value=suggested_network());ports=tk.StringVar(value='21,22,1337,2121,5000')
         settings=ttk.Frame(f);ttk.Label(settings,text='Network').pack(side='left');ttk.Entry(settings,textvariable=net,width=20).pack(side='left',padx=5);ttk.Label(settings,text='Ports').pack(side='left',padx=(8,0));ttk.Entry(settings,textvariable=ports,width=24).pack(side='left',padx=5)
         def toggle_settings():
-            if settings.winfo_ismapped():settings.pack_forget();more.configure(text='▸  Scan settings')
-            else:settings.pack(fill='x',before=t,pady=(0,6));more.configure(text='▾  Scan settings')
-        more=ttk.Button(f,text='▸  Scan settings',style='Link.TButton',command=toggle_settings);more.pack(anchor='w')
-        t=ttk.Treeview(f,columns=('device','host','port','protocol','banner'),show='headings',selectmode='browse');t.pack(fill='both',expand=True,pady=8)
+            if settings.winfo_ismapped():settings.pack_forget();more.configure(text='Scan settings  '+GLYPH_RIGHT)
+            else:settings.pack(fill='x',before=box,pady=(0,6));more.configure(text='Scan settings  '+GLYPH_DOWN)
+        more=ttk.Button(f,text='Scan settings  '+GLYPH_RIGHT,style='Link.TButton',command=toggle_settings);more.pack(anchor='w')
+        box=ttk.Frame(f,style='Card.TFrame',padding=(10,8,10,8));box.pack(fill='both',expand=True,pady=8)
+        t=ttk.Treeview(box,columns=('device','host','port','protocol','banner'),show='headings',selectmode='browse');t.pack(fill='both',expand=True)
         for col,w,title in [('device',95,'Device'),('host',120,'IP address'),('port',60,'Port'),('protocol',75,'Type'),('banner',330,'Server says')]:t.heading(col,text=title);t.column(col,width=w,stretch=col=='banner')
         events=queue.Queue();stop=threading.Event();status=tk.StringVar(value='');ttk.Label(f,textvariable=status,style='Status.TLabel').pack(anchor='w')
         def start():
@@ -1117,7 +1132,7 @@ class App:
         if not s:return
         self.menu_for(s,event)
     def menu_for(self,s,event):
-        m=tk.Menu(self.root,tearoff=0,bg=FIELD,fg=FG,activebackground='#354b70',activeforeground=FG);m.add_command(label='Connection settings',command=lambda:self.edit(s));m.add_command(label='Unpin tab' if s.profile.get('pinned') else 'Pin tab',command=lambda:self.pin(s));m.add_command(label='Close tab',command=lambda:self.close(s));m.add_command(label='Move left',command=lambda:self.move(s,-1));m.add_command(label='Move right',command=lambda:self.move(s,1));m.tk_popup(event.x_root,event.y_root)
+        m=tk.Menu(self.root,tearoff=0);m.add_command(label='Connection settings',command=lambda:self.edit(s));m.add_command(label='Unpin' if s.profile.get('pinned') else 'Pin to top',command=lambda:self.pin(s));m.add_command(label='Close',command=lambda:self.close(s));m.add_command(label='Move up',command=lambda:self.move(s,-1));m.add_command(label='Move down',command=lambda:self.move(s,1));m.tk_popup(event.x_root,event.y_root)
     def pin(self,s):
         s.profile['pinned']=not s.profile.get('pinned',False);self.sessions.sort(key=lambda x:not x.profile.get('pinned',False))
         for i,tab in enumerate(self.sessions):self.notebook.insert(i,tab)

@@ -88,7 +88,7 @@ class GUI(unittest.TestCase):
     def test_fixed_scale_and_legacy_settings(self):
         from tkinter import ttk
         self.app.add(ui.default_profile('Console'),'');self.root.update();style=ttk.Style(self.root)
-        self.assertEqual(self.root._ui_percent,85);self.assertEqual(int(style.lookup('Treeview','rowheight')),25)
+        self.assertEqual(self.root._ui_percent,85);self.assertEqual(int(style.lookup('Treeview','rowheight')),29)
         self.assertEqual(ui.load()['ui_scale'],85);self.assertTrue(ui.load()['fast_ui'])
         self.assertFalse(hasattr(self.app,'ui_scale'));self.assertFalse(hasattr(self.app,'fast_ui'))
         labels=[]
@@ -96,7 +96,7 @@ class GUI(unittest.TestCase):
             if 'text' in w.keys():labels.append(str(w.cget('text')))
             for child in w.winfo_children():collect(child)
         collect(self.root)
-        self.assertNotIn('Fast UI',labels);self.assertNotIn('UI %',labels);self.assertIn('  '+ui.AUTHOR,labels)
+        self.assertNotIn('Fast UI',labels);self.assertNotIn('UI %',labels);self.assertIn(ui.AUTHOR,labels)
     def test_drag_feedback_and_navigation(self):
         s=self.app.add(ui.default_profile('Console'),'');s.set_connection_state(True)
         s.remote.show('/',[Entry('folder',True,0),Entry('rom.bin',False,10)])
