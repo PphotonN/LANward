@@ -9,10 +9,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements-build.txt
-      - run: python tests.py
-      - run: python gui_tests.py
-      - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name LANward --icon assets/lanward.ico --version-file assets/version_info.txt --collect-submodules keyring.backends --collect-submodules paramiko --collect-all tkinterdnd2 localftp.py
+      - run: python -m pip install -r scripts/requirements-build.txt
+      - run: python src/tests.py
+      - run: python src/gui_tests.py
+      - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name LANward --icon assets/lanward.ico --version-file assets/version_info.txt --collect-submodules keyring.backends --collect-submodules paramiko --collect-all tkinterdnd2 src/localftp.py
       - uses: actions/upload-artifact@v4
         with:
           name: LANward-Windows-x64
@@ -25,10 +25,10 @@ jobs:
         with:
           python-version: '3.12'
       - run: sudo apt-get update && sudo apt-get install -y xvfb xauth python3-tk
-      - run: python -m pip install -r requirements-build.txt
-      - run: python tests.py
-      - run: xvfb-run -a python gui_tests.py
-      - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name LANward --collect-submodules keyring.backends --collect-submodules paramiko --collect-all tkinterdnd2 localftp.py
+      - run: python -m pip install -r scripts/requirements-build.txt
+      - run: python src/tests.py
+      - run: xvfb-run -a python src/gui_tests.py
+      - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name LANward --collect-submodules keyring.backends --collect-submodules paramiko --collect-all tkinterdnd2 src/localftp.py
       - run: tar czf LANward-Linux-x64.tar.gz -C dist LANward
       - uses: actions/upload-artifact@v4
         with:

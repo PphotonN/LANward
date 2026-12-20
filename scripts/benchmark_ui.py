@@ -1,6 +1,6 @@
 import sys,os,tempfile,time,tkinter as tk
 from pathlib import Path
-sys.path.insert(0,sys.argv[1] if len(sys.argv)>1 else str(Path(__file__).resolve().parent));import localftp as ui
+sys.path.insert(0,sys.argv[1] if len(sys.argv)>1 else str(Path(__file__).resolve().parent.parent/'src'));import localftp as ui
 from backend import Entry
 from transfer_stats import Work
 with tempfile.TemporaryDirectory() as d:

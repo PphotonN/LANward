@@ -2,7 +2,7 @@
 setlocal
 if "%LOCALFTP_NO_PAUSE%"=="1" set "LANWARD_NO_PAUSE=1"
 if "%LANDOCK_NO_PAUSE%"=="1" set "LANWARD_NO_PAUSE=1"
-cd /d "%~dp0"
+cd /d "%~dp0.."
 set "PYTHONUTF8=1"
 set "PYTHONUNBUFFERED=1"
 set "PY_CMD="

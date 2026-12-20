@@ -9,7 +9,8 @@ import subprocess
 import sys
 import traceback
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent  # repository root
+SRC = ROOT / 'src'
 ENV = ROOT / '.build-venv-v2'
 
 class BuildError(RuntimeError):
@@ -52,17 +53,17 @@ class Runner:
         if not python.exists():
             self.run('Create isolated build environment', [sys.executable, '-m', 'venv', ENV])
         self.run('Check Python and Tcl/Tk', [python, '-c', probe])
-        self.run('Install build dependencies', [python, '-m', 'pip', 'install', '--retries', '3', '--timeout', '30', '-r', ROOT / 'requirements-build.txt'])
+        self.run('Install build dependencies', [python, '-m', 'pip', 'install', '--retries', '3', '--timeout', '30', '-r', ROOT / 'scripts' / 'requirements-build.txt'])
         return python
     def build(self, python):
-        self.run('Check source syntax', [python, '-m', 'compileall', '-q', *sorted(ROOT.glob('*.py'))])
+        self.run('Check source syntax', [python, '-m', 'compileall', '-q', *sorted(SRC.glob('*.py'))])
         # Build into a fresh staging directory. Keep a previous successful EXE
         # until its replacement is actually complete.
         staging = ROOT / 'build' / 'output'
         staging.mkdir(parents=True, exist_ok=True)
         exe = staging / 'LANward.exe'
         exe.unlink(missing_ok=True)
-        self.run('Compile Windows executable', [python, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onefile', '--windowed', '--name', 'LANward', '--icon', ROOT/'assets'/'lanward.ico', '--version-file', ROOT/'assets'/'version_info.txt', '--distpath', staging, '--workpath', ROOT/'build'/'pyinstaller', '--specpath', ROOT/'build', '--collect-submodules', 'keyring.backends', '--collect-submodules', 'paramiko', '--collect-all', 'tkinterdnd2', ROOT/'localftp.py'])
+        self.run('Compile Windows executable', [python, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onefile', '--windowed', '--name', 'LANward', '--icon', ROOT/'assets'/'lanward.ico', '--version-file', ROOT/'assets'/'version_info.txt', '--distpath', staging, '--workpath', ROOT/'build'/'pyinstaller', '--specpath', ROOT/'build', '--collect-submodules', 'keyring.backends', '--collect-submodules', 'paramiko', '--collect-all', 'tkinterdnd2', SRC/'localftp.py'])
         if not exe.is_file() or exe.stat().st_size < 1024:
             raise BuildError('PyInstaller finished without a valid output file.')
         with exe.open('rb') as f:
@@ -80,8 +81,8 @@ class Runner:
         import tempfile
         with tempfile.TemporaryDirectory(prefix='LANward-test-') as tmp:
             self.env['LOCALAPPDATA'] = tmp
-            self.run('Backend tests', [python, ROOT/'tests.py'])
-            self.run('GUI integration tests', [python, ROOT/'gui_tests.py'])
+            self.run('Backend tests', [python, SRC/'tests.py'])
+            self.run('GUI integration tests', [python, SRC/'gui_tests.py'])
         self.write('TESTS PASSED')
 
 def main():

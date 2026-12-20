@@ -1050,7 +1050,7 @@ class App:
     def __init__(self,root):
         data=load(); i18n.set_language(os.environ.get('LANWARD_LANG') or data.get('language') or i18n.DEFAULT); self.language=data.get('language') or i18n.DEFAULT
         # The built exe carries the icon itself; running from source uses the .ico next to the code.
-        ico=Path(__file__).with_name('assets')/'lanward.ico'
+        ico=Path(__file__).resolve().parent.parent/'assets'/'lanward.ico'
         if not getattr(sys,'frozen',False) and ico.exists():
             try:root.iconbitmap(default=str(ico))
             except tk.TclError:pass
