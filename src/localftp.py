@@ -20,7 +20,7 @@ from modern_ui import BG, PANEL, FIELD, LINE, FG, MUTED, FLYOUT
 BLUE=ACCENT; GREEN=SUCCESS; RED=DANGER
 GLYPH_RIGHT='▸'; GLYPH_DOWN='▾'
 APP_NAME='LANward'
-APP_VERSION='0.17.0'
+APP_VERSION='0.17.1'
 AUTHOR=''  # no author line in the interface
 UI_SCALE=85
 # Keep the legacy storage and credential namespaces for backwards compatibility.

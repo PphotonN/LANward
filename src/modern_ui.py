@@ -163,11 +163,11 @@ def paint(root,w,h,layers,bg,ss=4):
         rows.append('{'+' '.join(row)+'}')
     img=tk.PhotoImage(master=root,width=w,height=h);img.put(' '.join(rows));return img
 
-def box(root,r,fill,stroke,outside,bw=1,focus=None,focus_w=2):
+def box(root,r,fill,stroke,outside,bw=1,focus=None,focus_w=2,centre=120):
     """Square 9-slice source: rounded rectangle with a 1px stroke and an optional focus underline."""
     n=2*r+8;outer=rounded(0,0,n,n,r);layers=[(outer,stroke,None),(rounded(bw,bw,n-bw,n-bw,max(0,r-bw)),fill,None)]
     if focus:layers.append((band(n-focus_w),focus,outer))
-    return expand(root,paint(root,n,n,layers,outside),r+3)
+    return expand(root,paint(root,n,n,layers,outside),r+3,centre)
 
 def expand(root,small,b,centre=120):
     """ttk tiles (not stretches) the middle of a 9-slice image. Widen the
@@ -216,7 +216,9 @@ def _elements(root,s):
         el(f'{prefix}.ghost',[box(root,r,surface,surface,surface),'pressed',box(root,r,surface,surface,surface),'active',box(root,r,NAV_HOVER if surface==PAGE else CONTROL_CARD,NAV_HOVER if surface==PAGE else CONTROL_CARD,surface)],b)
         el(f'{prefix}.field',[box(root,r,fill,stroke,surface),'focus',box(root,r,'#1f1f1f' if surface==PAGE else '#262626',stroke,surface,focus=ACCENT,focus_w=max(2,px(root,2))),'disabled',box(root,r,surface,stroke,surface),'hover',box(root,r,hover,stroke,surface)],b)
         el(f'{prefix}.tile',[box(root,rc,fill,stroke,surface),'selected',box(root,rc,fill,ACCENT,surface,bw=2),'active',box(root,rc,hover,stroke,surface)],rc+3)
-    el('Fluent.card',[box(root,rc,CARD,CARD_STROKE,PAGE)],rc+3)
+    # Cards fill most of the window: a big middle means a maximised card is drawn in a few
+    # tiles, not hundreds, so the window repaints fast instead of flashing black (~4 MB, once).
+    el('Fluent.card',[box(root,rc,CARD,CARD_STROKE,PAGE,centre=1000)],rc+3)
     t=max(4,px(root,6))
     for orient in ('V','H'):
         w,h=(t,4*t) if orient=='V' else (4*t,t);shape=rounded(0,0,w,h,t/2)
@@ -233,9 +235,26 @@ def _elements(root,s):
         s.element_create(f'{prefix}.switch','image',imgs[0],*[(*imgs[i].split(),imgs[i+1]) for i in range(1,len(imgs),2)],sticky='')
     root._fluent_elements=True
 
+def dark_window_class(root,color=None):
+    """Windows fills a newly exposed area (e.g. while maximising) with the window class brush
+    before Tk repaints it. Tk leaves that brush empty, which shows as black; use the page colour."""
+    if os.name!='nt' or getattr(root,'_dark_class',False):return
+    try:
+        import ctypes
+        u=ctypes.windll.user32;g=ctypes.windll.gdi32
+        u.GetParent.restype=ctypes.c_void_p;u.GetParent.argtypes=[ctypes.c_void_p]
+        u.SetClassLongPtrW.restype=ctypes.c_void_p;u.SetClassLongPtrW.argtypes=[ctypes.c_void_p,ctypes.c_int,ctypes.c_void_p]
+        g.CreateSolidBrush.restype=ctypes.c_void_p
+        r,gg,b=_rgb(color or PAGE);brush=g.CreateSolidBrush(r|(gg<<8)|(b<<16))
+        root.update_idletasks();child=root.winfo_id();wrapper=u.GetParent(child)
+        for hwnd in (child,wrapper):
+            if hwnd:u.SetClassLongPtrW(hwnd,-10,brush)  # GCLP_HBRBACKGROUND, shared by every LANward window
+        root._dark_class=True
+    except Exception:pass
+
 def decorate(root,s,_font=None):
     """Apply the Fluent theme. Safe to call more than once."""
-    s.theme_use('clam');_elements(root,s);root.configure(bg=PAGE);f=lambda kind='text',size=10.5:font(root,kind,size)
+    s.theme_use('clam');_elements(root,s);root.configure(bg=PAGE);dark_window_class(root);f=lambda kind='text',size=10.5:font(root,kind,size)
     set_default_font(root,f())
     for opt,value in (('*Menu.background',FLYOUT),('*Menu.foreground',TEXT),('*Menu.activeBackground','#3d3d3d'),('*Menu.activeForeground',TEXT),('*Menu.relief','flat'),('*Menu.borderWidth',1),('*Menu.activeBorderWidth',0),
                       ('*TCombobox*Listbox.background',FLYOUT),('*TCombobox*Listbox.foreground',TEXT),('*TCombobox*Listbox.selectBackground','#3d3d3d'),('*TCombobox*Listbox.selectForeground',TEXT),('*TCombobox*Listbox.borderWidth',0)):
