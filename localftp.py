@@ -19,7 +19,7 @@ from modern_ui import BG, PANEL, FIELD, LINE, FG, MUTED, FLYOUT
 BLUE=ACCENT; GREEN=SUCCESS; RED=DANGER
 GLYPH_RIGHT='▸'; GLYPH_DOWN='▾'
 APP_NAME='LANward'
-APP_VERSION='0.14.0'
+APP_VERSION='0.15.0'
 AUTHOR='by BakAI'
 UI_SCALE=85
 # Keep the legacy storage and credential namespaces for backwards compatibility.
@@ -552,7 +552,7 @@ class FilePane(ttk.Frame):
 class Session(ttk.Frame):
     def __init__(self,app,p,password=''):
         super().__init__(app.notebook); self.app=app; self.profile=p; self.password=password; self.adapter=None; self.connected=False; self.busy=False; self.cancel=threading.Event(); self.closed=False; self.pending=deque(); self.failed=[]; self.current_job=None; self.retry_after=None; self.retry_count=0; self.want_connection=False; self.disconnect_requested=False; self.last_activity=time.monotonic(); self.queue_paused=False; self.status=UIVar(value='Disconnected'); self.progress=tk.DoubleVar(value=0); self.detail=UIVar(value='No transfers yet'); self.url=UIVar(); self.remote_clipboard=None; self.clipboard=None;self.active_pane=None;self.operation=None;self.last_errors=[]; self.batch=Batch();self.plan_requests=queue.SimpleQueue();self._stats_dirty=False;self._last_stats_render=0.;self.update_url()
-        self.connect_error=None;self.reachable=None;self.details_open=False;self.rate=tk.StringVar(value='')
+        self.connect_error=None;self.reachable=None;self.user_offline=False;self.last_auto_connect=-1e9;self.details_open=False;self.rate=tk.StringVar(value='')
         self.page_title=tk.StringVar();header=ttk.Frame(self,padding=(28,18,24,10)); header.pack(fill='x'); header.columnconfigure(0,weight=1)
         ttk.Label(header,textvariable=self.page_title,style='Title.TLabel').grid(row=0,column=0,sticky='w')
         line=ttk.Frame(header);line.grid(row=1,column=0,sticky='w',pady=(2,0));self.connection_dot=ttk.Label(line,text='●',style='Offline.TLabel');self.connection_dot.pack(side='left',padx=(0,6));ttk.Label(line,textvariable=self.status,style='Status.TLabel').pack(side='left');ttk.Label(line,text='  ·  ',style='Muted.TLabel').pack(side='left');ttk.Label(line,textvariable=self.url,style='Muted.TLabel').pack(side='left');self.protocol_label=ttk.Label(line,style='Muted.TLabel');self.protocol_label.pack(side='left',padx=(8,0))
@@ -674,14 +674,21 @@ class Session(ttk.Frame):
         self.run('Connecting…',fn)
     def toggle(self):
         if self.connected or self.want_connection and (self.busy or self.retry_after is not None):
-            self.want_connection=False;self.disconnect_requested=True;self.queue_paused=True;self.cancel_retry();self.retry_count=0
+            self.want_connection=False;self.disconnect_requested=True;self.queue_paused=True;self.cancel_retry();self.retry_count=0;self.user_offline=True
             if self.busy:
                 self.cancel.set();self.status.set('Disconnecting…');return
             if self.adapter:self.adapter.close();self.adapter=None
             self.set_connection_state(False);self.status.set('Disconnected');self.app.refresh_tabs();self.update_controls();return
         if self.busy:return
         if not self.profile['host']:self.app.edit(self);return
-        self.retry_count=0;self.queue_paused=False;self.connect_session()
+        self.user_offline=False;self.retry_count=0;self.queue_paused=False;self.connect_session()
+    AUTO_RETRY=60
+    def auto_connect(self):
+        """Connect by itself once the device shows up on the network, unless the user
+        disconnected it on purpose or an automatic attempt failed less than a minute ago."""
+        if self.connected or self.busy or self.closed or self.user_offline or self.retry_after is not None or not self.profile['host']:return False
+        if time.monotonic()-self.last_auto_connect<self.AUTO_RETRY:return False
+        self.last_auto_connect=time.monotonic();self.retry_count=0;self.queue_paused=False;self.connect_session();return True
     def cancel_retry(self):
         if self.retry_after is not None:self.after_cancel(self.retry_after);self.retry_after=None
     def schedule_retry(self):
@@ -973,6 +980,11 @@ class Session(ttk.Frame):
 class App:
     def __init__(self,root):
         data=load(); i18n.set_language(os.environ.get('LANWARD_LANG') or data.get('language') or i18n.DEFAULT); self.language=data.get('language') or i18n.DEFAULT
+        # The built exe carries the icon itself; running from source uses the .ico next to the code.
+        ico=Path(__file__).with_name('assets')/'lanward.ico'
+        if not getattr(sys,'frozen',False) and ico.exists():
+            try:root.iconbitmap(default=str(ico))
+            except tk.TclError:pass
         i18n.install(); install_dpi(root)
         self.root=root;root.report_callback_exception=lambda typ,value,tb:logger.error('Tk callback failed',exc_info=(typ,value,tb)); self.events=queue.Queue(); self.sessions=[]; self.loading=True; root.title(f'{APP_NAME} {APP_VERSION}'); root.geometry('1200x780'); root.minsize(840,500); style(root); set_fast_rendering(root,True);apply_scale(root,UI_SCALE); self.file_icons=file_icons(root);root.iconphoto(True,self.file_icons['brand_large'],self.file_icons['brand']);dark_titlebars_everywhere(root)
         self.author=AUTHOR;shell=ttk.Frame(root);shell.pack(fill='both',expand=True)
@@ -1142,7 +1154,7 @@ class App:
         card('Keyboard shortcuts','Shortcuts for files and devices.',lambda c:ttk.Button(c,text='Show',style='Card.TButton',command=self.shortcuts_help),'keyboard')
         card('Restore closed device','Bring back the last device you closed.',lambda c:ttk.Button(c,text='Restore',style='Card.TButton',command=self.restore),'restore')
         if os.name=='nt':card('Logs and settings',str(CONFIG),lambda c:ttk.Button(c,text='Open',style='Card.TButton',command=lambda:os.startfile(str(CONFIG))),'folder')
-        card(f'{APP_NAME} {APP_VERSION}',AUTHOR,lambda c:ttk.Frame(c,style='Panel.TFrame'),'help')
+        card(f'About {APP_NAME}',f'Version {APP_VERSION} · {AUTHOR}',lambda c:ttk.Label(c,text=APP_VERSION,style='CardStrong.TLabel'),'info')
         return e
     def change_language(self,code):
         if code==self.language:return
@@ -1276,7 +1288,9 @@ class App:
             except queue.Empty:break
             self.probing=False
             for s,ok in results.items():
-                if s in self.sessions and not s.connected and s.reachable!=ok:s.set_reachable(ok);changed=True
+                if s not in self.sessions or s.connected:continue
+                if s.reachable!=ok:s.set_reachable(ok);changed=True
+                if ok and s.auto_connect():changed=True
         if changed:self.tabs.signature=None;self.refresh_tabs()
     def poll(self):
         try:self.apply_probe_results();self.poll_events()

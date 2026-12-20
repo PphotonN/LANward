@@ -190,6 +190,7 @@ PATTERNS = [
     (r'^Connection lost · retry (\d+)/(\d+)$', lambda m: f'З’єднання втрачено · спроба {m[1]}/{m[2]}'),
     (r'^Connection lost; (\d+) remaining entries not attempted\. Retry failed job to continue\.$', lambda m: f'З’єднання втрачено; {m[1]} елементів не оброблено. Повторіть невдале завдання, щоб продовжити.'),
     (r'^(Name|Size|Modified|Type|Port|IP address|Device|Server says)\s*([▲▼↑↓])$', lambda m: f'{tr(m[1])} {m[2]}'),
+    (r'^Version (\S+) · by (.+)$', lambda m: f'Версія {m[1]} · від {m[2]}'),
     (r'^About (.+)$', lambda m: f'Про {m[1]}'), (r'^Exit (.+)$', lambda m: f'Вихід з {m[1]}'),
     (r'^(.+)\n\nCopy files between this computer and consoles, PCs or NAS on your local network \(FTP, FTPS, SFTP\)\.\n\nSettings: (.*)$', lambda m: f'{m[1]}\n\nКопіювання файлів між цим комп’ютером і консолями, ПК чи NAS у локальній мережі (FTP, FTPS, SFTP).\n\nНалаштування: {m[2]}'),
     (r'^(.*)\n\nCompare this fingerprint with your server before trusting it\. Trust this host key\?$', lambda m: f'{m[1]}\n\nПорівняйте цей відбиток із сервером, перш ніж довіряти. Довіряти цьому ключу?'),

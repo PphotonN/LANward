@@ -171,10 +171,15 @@ class GUI(unittest.TestCase):
         try:
             p=ui.default_profile('Up');p.update(host='127.0.0.1',port=port);a=self.app.add(p,'')
             q=ui.default_profile('Down');q.update(host='127.0.0.1',port=dead);b=self.app.add(q,'')
+            calls=[]
+            for x in (a,b):x.connect_session=lambda x=x:calls.append(x)
             with patch.object(self.app,'app_focused',return_value=True):
                 self.app.probe();deadline=time.time()+8
                 while (a.reachable is None or b.reachable is None) and time.time()<deadline:self.root.update();time.sleep(.05)
             self.assertTrue(a.reachable);self.assertFalse(b.reachable)
+            self.assertEqual(calls,[a])  # a device that shows up connects by itself
+            a.reachable=None;a.user_offline=True;self.assertFalse(a.auto_connect())  # but not after the user disconnected it
+            a.user_offline=False;self.assertFalse(a.auto_connect())  # nor again within a minute
             self.assertEqual(a.remote._placeholder_sig[0],'Device is available');self.assertEqual(a.status.get(),'Available on the network');self.assertEqual(b.status.get(),'Not found on the network')
         finally:server.close()
     def test_remote_placeholder_states(self):
